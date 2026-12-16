@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <title>Elseword · 叠言</title>
+  <meta name="description" content="A moving field of words. Trace several readings of one sentence, blend them, and write into the space between them.">
+  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <script type="module" crossorigin src="./assets/index-DocLLUvq.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-MqxXlt2C.css">
+</head>
+<body>
+  <main>
+    <div id="stage">
+      <canvas aria-hidden="true" id="paper"></canvas>
+      <div id="empty" hidden><span data-en="Click anywhere to write" data-zh="点任意位置落笔"></span></div>
+      <div id="keys" role="group" aria-label="Words"></div>
+    </div>
+    <div id="probe" hidden role="status"><span id="probeWord"></span><span id="dims"></span></div>
+  </main>
+  <header class="hud">
+    <button id="brand" aria-label="Elseword">Elseword<span>叠言</span></button>
+    <nav>
+      <button id="watch" data-label="Watch film|看短片"><i data-icon="play"></i><span data-en="Film" data-zh="短片"></span></button>
+      <button id="write"><span data-en="New" data-zh="新写"></span></button>
+      <button id="font" data-label="Switch serif / sans serif|切换衬线与无衬线">Aa</button>
+      <button id="lang">中文</button>
+      <button id="info" data-label="About|关于"><i data-icon="info"></i></button>
+    </nav>
+  </header>
+  <footer class="hud">
+    <div id="selector">
+      <button id="prev" data-label="Previous example|上一个示例"><i data-icon="left"></i></button>
+      <button id="collection" data-label="Browse examples|浏览示例"><span id="position"></span><span id="title"></span></button>
+      <button id="next" data-label="Next example|下一个示例"><i data-icon="right"></i></button>
+    </div>
+    <div id="modes" role="group" aria-label="Views">
+      <button data-view="line"><span data-en="Line" data-zh="原句"></span></button>
+      <button data-view="branch"><span>2D</span></button>
+      <button data-view="spatial"><span>3D</span></button>
+      <button data-view="layer"><span data-en="Layer" data-zh="叠写"></span></button>
+    </div>
+    <div id="utils">
+      <button id="sound" aria-pressed="false"><i class="pulse"><b></b><b></b><b></b><b></b><b></b></i><span hidden></span></button>
+      <button id="save" data-label="Export|导出"><i data-icon="save"></i></button>
+      <button id="full" data-label="Full screen|全屏"><i data-icon="full"></i></button>
+    </div>
+    <div id="below"><div id="detail"></div><div id="action"></div></div>
+  </footer>
+  <aside id="neighbors" hidden>
+    <div id="nearestHead"><span data-en="Nearby words" data-zh="邻近的词"></span><button id="sort"></button></div>
+    <div id="rank"></div>
+    <div id="suggestion"></div>
+  </aside>
+  <dialog id="sheet"><div class="sheetBody"><button class="round close" data-label="Close|关闭" autofocus><i data-icon="close"></i></button><div id="sheetContent"></div></div></dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>
