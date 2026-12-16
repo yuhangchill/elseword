@@ -7,8 +7,8 @@
   <title>Elseword · 叠言</title>
   <meta name="description" content="Begin a sentence. At the point where you change your mind, write two ways forward. 一句话说到一半，从这里分叉。">
   <link rel="icon" href="./mark.svg" type="image/svg+xml">
-  <script type="module" crossorigin src="./assets/index-QziWxWas.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-CaY-3uDG.css">
+  <script type="module" crossorigin src="./assets/index-CjMuvkgb.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CkQliyBK.css">
 </head>
 <body>
   <main>
@@ -17,22 +17,25 @@
       <div id="empty" hidden><span data-en="Click anywhere to write" data-zh="点任意位置落笔"></span></div>
       <div id="keys" role="group" aria-label="Words"></div>
     </div>
+    <div id="telemetry" aria-hidden="true"></div>
     <div id="probe" hidden role="status"><span id="probeWord"></span><span id="dims"></span></div>
   </main>
   <header class="hud">
     <button id="brand" aria-label="Elseword">Elseword<span>叠言</span></button>
     <nav>
+      <button id="info" data-label="About|关于" aria-haspopup="dialog"><i data-icon="info"></i></button>
+      <div id="tools">
       <button id="watch" data-label="Watch film|看短片"><i data-icon="play"></i><span data-en="Film" data-zh="短片"></span></button>
       <button id="write"><span data-en="New" data-zh="新写"></span></button>
       <button id="font" data-label="Switch serif / sans serif|切换衬线与无衬线">Aa</button>
-      <button id="lang">中文</button>
-      <button id="info" data-label="About|关于"><i data-icon="info"></i></button>
+      <button id="settings" data-label="Settings|设置" aria-haspopup="dialog"><span data-en="Settings" data-zh="设置"></span></button>
+      </div>
     </nav>
   </header>
   <footer class="hud">
     <div id="selector">
       <button id="prev" data-label="Previous example|上一个示例"><i data-icon="left"></i></button>
-      <button id="collection" data-label="Browse examples|浏览示例"><span id="position"></span><span id="title"></span></button>
+      <button id="collection" aria-haspopup="dialog" data-label="Browse examples|浏览示例"><span id="position"></span><span id="title"></span></button>
       <button id="next" data-label="Next example|下一个示例"><i data-icon="right"></i></button>
     </div>
     <div id="modes" role="group" aria-label="Views">
