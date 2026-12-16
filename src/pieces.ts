@@ -2,7 +2,7 @@ import type {Placed} from './plane.ts'
 export type Pair=[string,string]
 export type Piece={
   board?:Placed[],selection?:number[],sourceId?:string,id:string,title:Pair,author:string,type:Pair,script:string,
-  line:string,note:Pair,links?:[string,string][],shelf:string,focus?:number
+  line:string,note:Pair,links?:[string,string][],shelf:string,focus?:number,relations?:string[][],themes?:string[]
 }
 const hong:Pair=['洪迈 ·《容斋续笔》卷八〈诗词改字〉','https://www.shidianguji.com/zh/book/SBCK363/chapter/1j74185td56bc_486']
 const written:Pair=['Original example · Fictional speaker','原创口述示例 · 虚构讲述者']
@@ -15,6 +15,38 @@ export const translatedRate:Piece={
 }
 export const pieces:Piece[]=[
   {
+    id:'chords',title:['The mystic chords','记忆的和弦'],author:'W. H. Seward / A. Lincoln',
+    type:['First inaugural · 1861 · Two texts aligned','首次就职演说 · 1861 · 两份文字对读'],
+    line:'The mystic chords of memory … will yet swell the chorus of the Union, when again touched … by the better angels of our nature.',
+    script:'The mystic chords of memory … will yet [again harmonize in their ancient music|swell the chorus of the Union], when [breathed upon by the guardian angel of the nation|again touched … by the better angels of our nature].',
+    focus:1,shelf:'chorus',themes:['chorus','angels'],relations:[['chords','memory','will'],['chords','when']],
+    note:['Seward heard old music returning. Lincoln heard a chorus growing louder. Line gives an abridged passage from Lincoln. The canvas keeps his opening and places two phrases from Seward’s proposed ending above Lincoln’s. Other combinations are editorial readings. Ellipses mark omissions.','西沃德听见古老的乐声重新和谐，林肯听见合唱渐强。「原句」是林肯定稿节选。画布保留他的开头，上行两处分支取自西沃德建议的结尾，下行取自林肯。交叉读法是编排实验，省略处用 … 标出。'],
+    links:[['Library of Congress · Seward’s changes','https://www.loc.gov/exhibits/lincoln/ext/transcription13.html'],['Library of Congress · Lincoln’s closing paragraph','https://www.loc.gov/exhibits/lincoln/ext/transcription14.html']]
+  },
+  {
+    id:'forms',title:['Still evolving','仍在演化'],author:'Charles Darwin',
+    type:['Sketch of 1842 and first edition of 1859','1842 年手稿与 1859 年初版'],
+    line:'There is grandeur in this view of life … from so simple a beginning endless forms … have been, and are being, evolved.',
+    script:'There is [a simple grandeur in the view|grandeur in this view] of life … from so simple [an origin …|a beginning] endless forms … [have been|have been, and are being,] evolved.',
+    focus:1,shelf:'evolution',relations:[['life'],['simple','forms'],['forms','evolved']],
+    note:['Read the last fork aloud. In the sketch, evolution ends in the past tense of the sentence. In the printed book a second verb interrupts it and carries the process into the present. Each upper line is from the sketch, each lower line from the first edition. The ellipses are editorial.','把最后一处分叉读出声。手稿说演化已经发生，初版在句子快要结束时插入「而且仍在发生」。每处上行取自早期手稿，下行取自初版，省略号标出节选。'],
+    links:[['Darwin Online · 1842 sketch, published in 1909','https://darwin-online.org.uk/converted/published/1909_Foundations_F1555.html'],['Darwin Online · The Origin, p. 490, compare editions','https://darwin-online.org.uk/Variorum/1859/1859-490-c-1860.html']]
+  },
+  {
+    id:'negative',title:['The contact sheet','接触印样'],author:'Elseword',type:written,
+    line:'On the contact sheet there are twelve pictures of my father crossing the road in front of our house, and for years I kept the last one, in which he has almost reached the other side, because I thought it was the only one in focus, or perhaps because in the eleven others he is looking straight at me, waiting for me to put the camera down and take his hand.',
+    script:'On the contact sheet there are twelve pictures of my father crossing the road in front of our house, and for years I kept the last one, in which he has almost reached the other side, because [I thought it was the only one in focus|in the eleven others he is looking straight at me, waiting for me to put the camera down and take his hand].',
+    focus:1,shelf:'photograph',relations:[['kept','because']],
+    note:['The photograph stays the same. The second explanation changes who was looking at whom. Both readings answer the same “because.”','照片没有换，换的是当初留下它的理由。一张是我在看父亲，另十一张是父亲在看我。两种说法都接在 because 后。']
+  },
+  {
+    id:'minutes',title:['For the record','会议记录'],author:'Elseword',type:written,
+    line:'When the clerk read back the minutes of the last meeting, the woman who had stood up at the very end, after the folding chairs were stacked against the wall and the microphone had been switched off, asked that the record show that the town had agreed to leave the bridge standing, or rather that the town had agreed to wait until the children who used it every morning had been asked how they would get to school without it.',
+    script:'When the clerk read back the minutes of the last meeting, the woman who had stood up at the very end, after the folding chairs were stacked against the wall and the microphone had been switched off, asked that the record show that the town had agreed to [leave the bridge standing|wait until the children who used it every morning had been asked how they would get to school without it].',
+    focus:1,shelf:'testimony',relations:[['town','agreed','record']],
+    note:['A long introduction leads to a small correction in the minutes. Did the vote save the bridge, or give the children time to speak?','开头铺了很久，意见只在「同意」之后分开。那次表决保住了桥，还是给孩子们留了开口的时间？']
+  },
+  {
     id:'voice',title:['The recording','那段录音'],author:'Elseword',type:written,
     line:'后来我把那段录音又听了一遍，才明白自己舍不得删掉的，呃，呃，是他的声音，是他说的那句「我在听」，或者更准确地说，是他说完以后，等我开口的那几秒钟。',
     script:'后来我把那段录音又听了一遍，才明白自己舍不得删掉的，是[他的声音|他说的那句「我在听」|他说完以后，等我开口的那几秒钟]。',focus:2,shelf:'listening',
@@ -23,14 +55,14 @@ export const pieces:Piece[]=[
   {
     id:'speed',title:['The rate of change','膨胀得有多快'],author:'Adam G. Riess',type:['Nobel lecture · 2011 · English excerpt','诺贝尔物理学奖演讲 · 2011 · 英语原文节选'],
     line:'… what I wanted to work on: measuring the rate at which the universe expanded, or rather, the rate at which the expansion was decelerating.',
-    script:'… what I wanted to work on: measuring the rate at which the [universe expanded|expansion was decelerating].',focus:1,shelf:'expansion',
+    script:'… what I wanted to work on: measuring the rate at which the [universe expanded|expansion was decelerating].',focus:1,shelf:'expansion',relations:[['measuring','rate']],
     note:['Riess is recalling what he expected to measure as a student. After “or rather,” the quantity changes. A speed becomes a change in speed. The repeated frame has a single place on the canvas.','里斯回忆学生时代想研究什么。说到 or rather，他把要测的量从膨胀速度改成了速度的变化。二维里，重复的 the rate at which the 只出现一次。'],
     links:[riess]
   },
   {
     id:'scope',title:['Only one reason?','唯一的原因？'],author:'Lyndon B. Johnson',type:['Press Q&A · 13 March 1965','记者会答问 · 1965 年 3 月 13 日'],
     line:'That is not the reason, though, or rather, that is not the sole reason why I should be interested in what they are doing.',
-    script:'That is not [the reason|the sole reason] why I should be interested in what they are doing.',focus:1,shelf:'reason',
+    script:'That is not [the reason|the sole reason] why I should be interested in what they are doing.',focus:1,shelf:'reason',relations:[['not','why']],
     note:['Asked about a visit to Job Corps camps, Johnson begins by ruling out a reason, then limits that denial with “sole.” The transcript records the restart. In 2D the shared opening is printed once.','约翰逊回答去工作团营地访问的原因。先说「这不是原因」，重说时加了 sole，改成「这不是唯一的原因」。两种判断后面接的是同一个从句。二维把重说的开头合写一次。'],
     links:[['The American Presidency Project · The President’s News Conference','https://www.presidency.ucsb.edu/documents/the-presidents-news-conference-1028#:~:text=the%20sole%20reason']]
   },
@@ -105,7 +137,7 @@ export const pieces:Piece[]=[
   {
     id:'rain',title:['After the rain','雨刚停'],author:'Elseword',type:written,
     line:'我们从电影院出来的时候，呃呃，然后然后，雨刚停。那条每天都要走的街，忽然显得安静、空旷，或者说，寂寥，连鞋底沾着水的声音都听得见。',
-    script:'我们从电影院出来的时候，雨刚停。那条每天都要走的街，忽然显得[安静|空旷|寂寥]，连鞋底沾着水的声音都听得见。',focus:1,shelf:'quiet',
+    script:'我们从电影院出来的时候，雨刚停。那条每天都要走的街，忽然显得[安静|空旷|寂寥]，连鞋底沾着水的声音都听得见。',focus:1,shelf:'quiet',relations:[['街','显得']],
     note:['Quiet describes sound. Empty describes space. 寂寥 brings the speaker into the street. Try moving the blend toward each of the three words.','安静说的是声音，空旷说的是空间。到「寂寥」，街上才有了说话的那个人。开头的气口可以消失，三种判断可以同时留下。']
   },
   {
@@ -117,7 +149,7 @@ export const pieces:Piece[]=[
   {
     id:'spring',title:['Spring wind','泊船瓜洲'],author:'王安石',type:['Reported revisions','笔记所载改字'],
     line:'京口瓜洲一水间，钟山只隔数重山。春风又绿江南岸，明月何时照我还？',
-    script:'京口瓜洲一水间，钟山只隔数重山。春风又[到|过|入|满|绿]江南岸，明月何时照我还？',focus:4,shelf:'spring',
+    script:'京口瓜洲一水间，钟山只隔数重山。春风又[到|过|入|满|绿]江南岸，明月何时照我还？',focus:4,shelf:'spring',relations:[['春风','江南岸']],
     note:['Hong Mai reports several attempts before 绿, “to turn green.” These are five choices the account names. The poem and the report are separate sources.','洪迈转述改字经过，称先后试了十来个字。这里把他点名的五个字放回全诗，转为简体。到、过、入、满写风的去向，绿让你看见了岸。'],
     links:[hong,['《泊船瓜洲》· 诗文及异文','https://www.cn3e.cn/shiwen/songdai/209908epz.html']]
   },
@@ -145,7 +177,7 @@ export const pieces:Piece[]=[
   {
     id:'home',title:['Homesick','念家'],author:'Elseword',type:written,
     line:'When I heard someone speaking my own dialect on the train, I felt a sudden, um, um, warmth, longing, sorrow for a place I had wanted so badly to leave.',
-    script:'When I heard someone speaking my own dialect on the train, I felt a sudden [warmth|longing|sorrow] for a place I had wanted so badly to leave.',focus:1,shelf:'feeling',
+    script:'When I heard someone speaking my own dialect on the train, I felt a sudden [warmth|longing|sorrow] for a place I had wanted so badly to leave.',focus:1,shelf:'feeling',relations:[['felt','sudden','place']],
     note:['There is a whole journey on either side of the pause. The three words can occupy the same moment.','有人在火车上说起自己的方言。想离开的地方和思念的地方是同一个。三个感受也可以同时成立。']
   },
   {

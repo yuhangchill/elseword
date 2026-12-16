@@ -57,7 +57,7 @@ export function replaceWord(script:string,slot:number,n:number,word:string){
 }
 export function reading(script:string,focus:number[]){
   let k=0
-  return script.replace(/\[([^\[\]]+)\]/g,(_,s:string)=>s.split(/[|｜]/)[focus[k++]]?.trim()??'')
+  return script.replace(/\[([^\[\]]+)\]/g,(_,s:string)=>s.split(/[|｜]/)[focus[k++]??0]?.trim()??'')
 }
 export function flatten(script:string){
   return script.replace(/\[([^\[\]]+)\]/gu,(_,s:string)=>s.trim().split(/[|｜]/).map(w=>w.trim()).join(/[\u3400-\u9fff]/u.test(s)?'、':', '))

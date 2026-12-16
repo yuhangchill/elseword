@@ -1,4 +1,4 @@
-import {anchorFor,attachWord,wordAt} from './selection.ts'
+import {anchorFor,attachWord,wordAt,writeAt} from './selection.ts'
 import type {Span} from './selection.ts'
 import {readIn,scoreReading} from './reading.ts'
 import {gsap} from 'gsap'
@@ -6,14 +6,17 @@ import {drawGlyph,face,hits,hitWord,lineLayout,measure,motion,pointSize,han,lead
 import type {Layout,Glyph} from './ink.ts'
 import {clamp,combine,equal,mid,cleanBreaths,closest,flatten} from './logic.ts'
 import type {Phrase,Vec,XY} from './logic.ts'
-import {arrange,asPhrase,addAt,copy,flat,group,layered,restoreStops,serialize,setup,typeset} from './plane.ts'
+import {arrange,asPhrase,addAt,copy,clearMeasurements,flat,group,pressureScore,restoreStops,serialize,setup,typeset} from './plane.ts'
 import type {Placed} from './plane.ts'
 import {scene,projection,lexemes,vectorTag,exclusions,influences,mixLabel,mixReadout,textLabel,project,weighted} from './space.ts'
 import type {Projection,Neighbor,Camera} from './space.ts'
 import {el,Voice} from './ui.ts'
 import type {Piece} from './pieces.ts'
 import {tokenize} from './model.ts'
-import {lexicon,shelves} from './words.ts'
+import {candidates} from './candidates.ts'
+import type {Scope} from './candidates.ts'
+import {forkAt,forkOf,forkPage,highlight,traceFork,traceBlend} from './relations.ts'
+import type {Fork} from './relations.ts'
 export type Mode='line'|'branch'|'spatial'|'layer'|'mix'
 export const modes:Mode[]=['line','branch','spatial','layer']
 const reduced=window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -35,7 +38,13 @@ export class Stage{
   nodes:Placed[]=[]
   focus:number[]=[]
   slot=0
-  focused=false
+  scope:Scope='all'
+  spread=.72
+  private expanded?:Fork
+  private browse?:Fork
+  private tracking?:Fork
+  private tapped?:{at:number,p:XY,key:string}
+  private telemetry=el('#telemetry')
   auto=false
   clean=false
   wide=false
@@ -54,13 +63,17 @@ export class Stage{
   private paper?:Layout
   private target?:Layout
   private travel?:ReturnType<typeof motion>
+  private reflow=false
   private spaceKey=''
+  private inset?:DOMRect
   private preview?:Layout
+  private proof?:Glyph
   private handle?:XY
   private draggingPoint?:XY
   private from:Layout=blank()
   private tween={t:1,intro:1}
   private score?:ReturnType<typeof scoreReading>
+  private pressureScore?:ReturnType<typeof pressureScore>
   private paused=false
   private animation=0
   private lastFrame=0
@@ -84,9 +97,12 @@ export class Stage{
     this.listen()
     this.reveal()
   }
-  get words(){return this.phrase.slots[this.slot]||[]}
+  private get localPage(){return this.expanded?forkPage(this.base,this.expanded):this.base}
+  get words(){return this.expanded?this.localPage.glyphs.map(g=>g.text):this.phrase.slots[this.slot]||[]}
+  get theme(){return this.piece.themes?.[this.slot]??this.piece.shelf}
+  get pool(){return candidates(this.wide?'all':this.theme,this.scope)}
   get vectors(){return this.words.map(w=>this.bank.get(w))}
-  get inspectable(){return this.is3D&&this.focused}
+  get inspectable(){return this.mode==='mix'&&!!this.expanded}
   get current(){const g=this.inspectable?this.hovered:undefined;return {word:g?.text??'',id:g?.id??''}}
   get line(){return this.clean?cleanBreaths(this.piece.line):this.piece.line}
   get stopMotion(){return reduced.matches}
@@ -100,7 +116,7 @@ export class Stage{
   get display(){return this.auto?(this.aligned??=arrange(this.c,this.nodes,this.W,this.H)):this.nodes}
   private invalidate(){
     this.aligned=undefined;this.paper=undefined;this.travel=undefined;this.target=undefined
-    this.projected=undefined;this.spaceKey=''
+    this.pressureScore=undefined;this.projected=undefined;this.spaceKey=''
   }
   private get base(){return this.paper??=flat(this.c,this.display,this.W,this.H)}
   private freezePlacement(){
@@ -110,7 +126,7 @@ export class Stage{
   private setPiece(piece:Piece){
     this.piece=piece
     this.nodes=piece.board?this.fit(copy(piece.board)):setup(this.c,piece.script,this.W,this.H)
-    this.slot=0;this.auto=false;this.clean=false;this.freshGroup=false;this.wide=false;this.focused=false
+    this.slot=0;this.auto=false;this.clean=false;this.freshGroup=false;this.wide=false;this.expanded=undefined;this.tracking=undefined;this.tapped=undefined
     this.cam=camera();this.velocity={x:0,y:0}
     this.focus=asPhrase(this.nodes).slots.map((w,i)=>piece.selection?.[i]??piece.focus??mid(w.length))
     this.refresh()
@@ -149,20 +165,28 @@ export class Stage{
     if(this.mode===mode&&!hard)return
     if(!this.nodes.length&&mode!=='branch')return
     this.finish();this.unpin()
-    const spatial=this.is3D
-    if(mode==='mix'&&(!this.focused||!this.vec))return
+    const spatial=this.is3D,previous=this.mode
+    if(mode==='mix'&&!this.expanded)return
     this.mode=mode
-    if(!this.is3D||!spatial){this.focused=false;this.velocity={x:0,y:0}}
+    this.tracking=undefined;this.tapped=undefined
+    if(mode!=='mix'&&this.expanded){
+      this.expanded=undefined;this.draggingPoint=undefined
+      this.weights[this.slot]=equal(this.words.length);this.updateBlend(true)
+    }
+    if(!this.is3D||!spatial){this.velocity={x:0,y:0}}
     if(!spatial&&this.is3D)this.cam=camera()
     if(mode==='mix'){this.velocity={x:0,y:0};this.updateBlend(true)}
     this.freshGroup=false
     this.canvas.style.cursor=mode==='branch'?'text':this.is3D?'grab':'default'
-    this.transition(hard?.48:.71)
+    const prose=[previous,mode].some(v=>v==='layer'||v==='line')
+    this.transition(hard?.48:prose?.92:.71,prose?'none':'power2.inOut',prose)
     this.onUpdate()
   }
-  transition(duration=.8,ease='power2.inOut'){
+  transition(duration=.8,ease='power2.inOut',reflow=this.mode==='layer'){
+    this.reflow=reflow
     gsap.killTweensOf(this.tween)
     this.from=this.shown
+    this.pressureScore=undefined
     this.target=undefined;this.travel=undefined;this.spaceKey=''
     this.tween.t=0;this.tween.intro=1
     gsap.to(this.tween,{t:1,duration:this.stopMotion?0:duration,ease,onUpdate:()=>this.wake()})
@@ -179,6 +203,7 @@ export class Stage{
     const W=this.stage.clientWidth,H=this.stage.clientHeight
     if(!W||!H||this.editing||(this.W&&this.H&&(W<230||H<210)))return
     const sizeChanged=this.W!==W||this.H!==H
+    clearMeasurements(this.c)
     this.invalidate()
     this.W=W;this.H=H;this.dpr=Math.min(devicePixelRatio||1,2.5)
     this.compact=W<720||H<W*.42
@@ -221,31 +246,49 @@ export class Stage{
     if(this.target)return this.target
     const start=this.base.glyphs[0]
     if(this.mode==='line')return this.target=lineLayout(c,this.phrase,this.line,W,H,start?start.x-start.w/2:undefined)
-    if(this.mode==='layer')return this.target=layered(c,this.display,W,H,this.focus,this.pressure)
+    if(this.mode==='layer')return this.target=(this.pressureScore??=pressureScore(c,this.display,W,H,this.focus))(this.pressure)
     return this.base
+  }
+  cover(rect?:DOMRect){
+    this.inset=rect?.width?rect:undefined
+    this.wake()
   }
   private draw(time:number,_dt:number){
     const {W,H,c,tween:k,mode}=this
     c.fillStyle='#000';c.fillRect(0,0,W,H)
     if(this.is3D){
-      const key=[this.cam.yaw,this.cam.pitch,this.cam.zoom,this.slot,this.focused,mode].join('/')
+      const key=[this.cam.yaw,this.cam.pitch,this.cam.zoom,this.slot,this.expanded?.key,this.spread,mode].join('/')
       if(!this.projected||key!==this.spaceKey){
-        this.projected=scene(c,this.display,W,H,this.cam,this.slot,+this.focused,+(mode==='mix'),this.base)
+        this.projected=scene(c,this.display,W,H,this.cam,this.slot,+this.inspectable,+this.inspectable,this.localPage,this.spread)
         this.spaceKey=key;this.travel=undefined
       }
     }else this.projected=undefined
     const view=this.projected
+    if(view){
+      const degree=(a:number)=>{
+        const v=((a*180/Math.PI+180)%360+360)%360-180
+        return (v<0?'−':'+')+Math.abs(v).toFixed(1).padStart(5,'0')+'°'
+      }
+      const {yaw,pitch,zoom}=this.cam
+      const row=this.inspectable?(this.vec?this.vec.length+' D   /   3 AX   × '+this.spread.toFixed(2):'3 AX   /   '+this.words.length+' READINGS'):'PAGE   /   × '+zoom.toFixed(2)
+      const value='YAW  '+degree(yaw)+'\nPIT  '+degree(pitch)+'\n'+row
+      if(this.telemetry.textContent!==value)this.telemetry.textContent=value
+    }
     const target=view?{glyphs:view.labels}:this.plane()
-    const next=k.t===1?target:(this.travel??=motion(this.from,target))(k.t)
+    const next=k.t===1?target:(this.travel??=motion(this.from,target,this.reflow))(k.t)
     this.shown=k.intro===1||!this.score?next:readIn(next,this.score,k.intro*this.score.duration)
     const labels=this.shown.glyphs
     this.near=[];this.handle=undefined
+    const rect=this.inset
+    const inset=rect&&labels.length?{...labels[0],x:rect.left+rect.width/2,y:rect.top+rect.height/2,w:rect.width+36,h:rect.height+36}:undefined
     if(view&&mode==='mix'&&this.vec&&view.anchors.length&&k.t>.85){
       const weights=this.weights[this.slot]
       const p=this.handle=this.draggingPoint??project(weighted(view.anchors,weights),this.cam,W,H)
-      const top=mixLabel(c,p,this.ranked,this.vec,W,H,labels)
+      const top=mixLabel(c,p,this.ranked,this.vec,W,H,inset?[...labels,inset]:labels)
       const avoid=exclusions(labels,top,p,this.slot)
-      this.near=lexemes(c,this.cloud,this.ranked,view.anchors,this.cam,W,H,time,avoid,1,true)
+      if(inset)avoid.push(inset)
+      this.near=lexemes(c,this.cloud,this.ranked,view.anchors,this.cam,W,H,time,avoid,1,true,this.spread)
+      if(this.moving)traceBlend(c,labels,p,weights)
       for(const g of this.near)drawGlyph(c,g)
       if(top){
         mixReadout(c,top,p,this.vec,this.ranked[0].score,1)
@@ -256,12 +299,30 @@ export class Stage{
         textLabel(c,Math.round(w*100)+'%',g.x,g.y+g.h*.57+8,.66,9,'center')
       }
     }
-    for(const g of labels)drawGlyph(c,g)
+    const browser=mode==='spatial'&&(this.browse??(this.moving?this.tracking:undefined))
+    if(browser&&this.moving)traceFork(c,labels,browser,this.piece.relations)
+    for(const g of browser?highlight(labels,browser,this.piece.relations):labels){
+      if(!inset){drawGlyph(c,g);continue}
+      // When a corner panel is open, omit whole covered words so the edge
+      // of the panel can never bisect an individual letter.
+      const runs=g.runs.filter(r=>Math.abs(g.x+r.x-inset.x)>(inset.w+r.w*(r.k??1))/2||
+        Math.abs(g.y+r.y-inset.y)>(inset.h+g.size*(r.k??1))/2)
+      drawGlyph(c,{...g,runs})
+    }
+    if(this.proof)drawGlyph(c,this.proof)
     const hover=this.hovered
     if(this.inspectable&&hover&&!this.drag&&!this.editing&&k.t===1){
       const v=this.bank.get(hover.text)
       if(v&&hover.id!=='suggested')vectorTag(c,hover,v,W,H,1,this.ranked.find(r=>r.word===hover.text)?.score,labels)
     }
+  }
+  private get moving(){
+    return !!this.drag?.moved||(!this.stopMotion&&Math.hypot(this.velocity.x,this.velocity.y)>.016)
+  }
+  configure(scope:Scope,spread:number){
+    this.scope=scope;this.spread=clamp(spread,.5,1)
+    this.draggingPoint=undefined
+    this.unpin();this.updateBlend(true)
   }
   updateBlend(reseed=false){
     const vectors=this.vectors
@@ -269,8 +330,7 @@ export class Stage{
       this.vec=undefined;this.ranked=[];this.cloud=[];this.wake();return
     }
     this.vec=combine(vectors as Vec[],this.weights[this.slot]??equal(vectors.length))
-    const keys=this.wide||this.piece.shelf==='all'?lexicon:shelves[this.piece.shelf]
-    this.ranked=closest(this.vec,this.bank,keys,this.words)
+    this.ranked=closest(this.vec,this.bank,this.pool,this.words)
     if(this.mode==='mix'&&(reseed||!this.cloud.length||this.ranked.slice(1,7).some(r=>!this.cloud.some(x=>x.word===r.word))))
       this.cloud=projection(vectors as Vec[],this.ranked,this.bank)
     this.wake();this.onBlend()
@@ -288,20 +348,18 @@ export class Stage{
     this.updateBlend()
   }
   shift(x:number,y:number){
-    if(!this.handle)return
+    if(!this.handle||!this.vec)return
     const step=Math.min(this.W,this.H)*.03
     this.mixAt({x:this.handle.x+x*step,y:this.handle.y+y*step})
   }
-  setSlot(slot:number){
-    if(!this.phrase.slots[slot])return
-    if(this.mode==='mix')this.mode='spatial'
-    this.unpin();this.slot=slot;this.focused=true;this.velocity={x:0,y:0}
-    this.draggingPoint=undefined
-    this.updateBlend(true);this.transition(.87);this.onUpdate();this.voice.play(slot+2)
+  private expand(f:Fork){
+    this.unpin();this.tapped=undefined;this.slot=f.slot
+    this.expanded=f;this.draggingPoint=undefined;this.weights[f.slot]=equal(f.ids.length)
+    this.show('mix')
+    this.voice.play(f.slot+2)
   }
   back(){
-    if(this.mode==='mix'){this.draggingPoint=undefined;this.show('spatial')}
-    else if(this.focused){this.focused=false;this.unpin();this.transition();this.onUpdate()}
+    if(this.mode==='mix')this.show('spatial')
     else if(this.mode==='spatial')this.show('branch')
     else this.unpin()
   }
@@ -327,7 +385,7 @@ export class Stage{
     const state=(redo?this.future:this.past).pop()
     if(!state)return
     ;(redo?this.past:this.future).push(this.snapshot())
-    this.unpin();this.mode='branch';this.focused=false;this.auto=false;this.freshGroup=false
+    this.unpin();this.mode='branch';this.expanded=undefined;this.auto=false;this.freshGroup=false
     Object.assign(this,state);this.refresh();this.transition(.46)
     this.onPersist(this.piece);this.onUpdate()
   }
@@ -346,36 +404,47 @@ export class Stage{
     if(!e)return
     const {input,caret,range}=e
     const {W,H,c}=this
-    const fs=pointSize(W,H),font=face(fs,!han(input.value))
-    const width=Math.min(W-12,Math.ceil(measure(c,input.value||' ',font))+8)
-    let x=e.x,y=e.y
-    if(range){
-      const draft=copy(this.display),text=cleanBreaths(input.value)
-      const alt=text&&attachWord(c,draft,W,H,range,text)
-      const before=this.preview
-      e.pending=alt?{nodes:draft,node:alt,text}:undefined
-      if(alt){
-        const g=typeset(c,alt,W,H)
-        x=g.x-g.w/2;y=g.y
-        this.preview=flat(c,draft.filter(n=>n!==alt),W,H)
-      }else this.preview=undefined
-      if(before||this.preview)this.transition(.16,'power2.out')
-    }
-    e.left=clamp(x,6,W-width-6)
-    y=clamp(y,fs*.74,H-fs*.74)
+    const fs=pointSize(W,H),text=input.value.trim(),draft=copy(this.display)
+    const alt=text?(range?attachWord(c,draft,W,H,range,text,this.focus):
+      writeAt(c,draft,W,H,e,text,e.newGroup)):undefined
+    e.pending=alt?{nodes:draft,node:alt,text}:undefined
+    const was=this.preview
+    const g=alt?flat(c,[alt],W,H).glyphs[0]:undefined
+    this.preview=range&&alt?flat(c,draft.filter(n=>n!==alt),W,H):undefined
+    if(this.preview||was)this.transition(.16,'power2.out')
+    // For long entries the actual canvas is the proof. The native field stays
+    // focused for IME, dictation, selection and accessibility.
+    this.proof=g&&g.lines.length>1?g:undefined
+    const font=face(fs,g?.italic??!!range)
+    e.left=g?g.x-g.w/2:clamp(e.x,6,W-(range?10:Math.min(9*fs,W*.35)+10))
+    const y=g?g.y-(g.lines.length-1)*fs*leading/2:clamp(e.y,fs*.74,H-fs*.74)
+    const width=Math.max(8,Math.min(W-5-e.left,Math.ceil(measure(c,input.value||' ',font))+8))
     const zoom=fs/Math.max(fs,16)
-    Object.assign(input.style,{font:face(fs/zoom,!han(input.value)),left:e.left+'px',top:y+'px',
-      width:width/zoom+'px',height:fs*leading/zoom+'px',transform:'translateY(-50%) scale('+zoom+')'})
+    Object.assign(input.style,{font:face(fs/zoom,g?.italic??!!range),left:e.left+'px',top:y+'px',
+      color:this.proof?'transparent':'',width:width/zoom+'px',height:fs*leading/zoom+'px',
+      transform:'translateY(-50%) scale('+zoom+')'})
     const cursor=()=>{
-      if(!input.isConnected)return
+      if(!input.isConnected||this.proof&&this.proof!==g)return
       const a=input.selectionStart??input.value.length
-      const offset=measure(c,input.value.slice(0,a),font)-input.scrollLeft*zoom
+      let offset=measure(c,input.value.slice(0,a),font)-input.scrollLeft*zoom
+      let baseline=y
+      if(this.proof&&g){
+        const cursor=Math.max(0,a-input.value.length+input.value.trimStart().length)
+        let from=0
+        for(const [i,line] of g.lines.entries()){
+          const start=text.indexOf(line,from)
+          if(start>cursor)break
+          from=start+line.length
+          baseline=y+i*fs*leading
+          offset=measure(c,input.value.trimStart().slice(start,Math.min(cursor,i===g.lines.length-1?cursor:from)),font)
+        }
+      }
       const height=fs*(han(input.value)?.88:.82)
-      Object.assign(caret.style,{left:clamp(e.left+offset+1,e.left,e.left+width-1)+'px',
-        top:y+'px',height:height+'px',width:clamp(fs*.103,1.65,2.35)+'px'})
+      Object.assign(caret.style,{left:clamp(e.left+offset+1,e.left,W-4)+'px',
+        top:baseline+'px',height:height+'px',width:clamp(fs*(isSans()?.078:.068),1.05,1.82)+'px'})
       caret.hidden=a!==input.selectionEnd
     }
-    cursor();requestAnimationFrame(cursor)
+    cursor();requestAnimationFrame(cursor);this.wake()
   }
   write(p:XY,range?:Span,independent=false){
     this.finish();this.unpin()
@@ -419,18 +488,17 @@ export class Stage{
       if(this.stage.clientWidth!==this.W||this.stage.clientHeight!==this.H)this.resize()
     })
     const preview=!!this.preview
-    this.preview=undefined;this.wake()
+    this.preview=undefined;this.proof=undefined;this.wake()
     if(cancel||!text){if(preview)this.transition(.23);return}
     this.freezePlacement()
     const {c,W,H}=this
-    const width=Math.min(measure(c,text,face(pointSize(W,H),!han(text))),W*.91)
-    const p={x:clamp(e.left+width*.5,6,W-6),y:clamp(e.y,10,H-10)}
+    const p={x:e.x,y:e.y}
     // Save the exact preview that was under the caret. The soft keyboard can
     // resize a viewport between the final input event and keyup.
     const prior=new Set(this.nodes.filter(n=>n.slot>=0&&n.index===this.focus[n.slot]).map(n=>n.id))
     const pending=e.pending?.text===text?e.pending:undefined
     if(pending)this.nodes=pending.nodes
-    const node=pending?.node??(e.range?attachWord(c,this.nodes,W,H,e.range,text):addAt(this.nodes,text,p,W,H,e.newGroup))
+    const node=pending?.node??(e.range?attachWord(c,this.nodes,W,H,e.range,text,this.focus):writeAt(c,this.nodes,W,H,p,text,e.newGroup))
     if(node&&!e.range)node.manual=true
     if(!node){if(preview)this.transition(.23);return}
     const phrasing=asPhrase(this.nodes)
@@ -453,15 +521,24 @@ export class Stage{
   }
   sample(word:string){
     const test=copy(this.nodes)
-    const selected=group(test,this.slot)[this.focus[this.slot]??0]
+    const pick=this.expanded?.anchor?this.expanded.ids[1]:undefined
+    const selected=pick?test.find(n=>n.id===pick):group(test,this.slot)[this.focus[this.slot]??0]
     if(!selected)return word
     selected.text=word
-    delete selected.within
+    if(!pick)delete selected.within
     return serialize(test,this.focus)
   }
   insertNeighbor(word:string){
     this.past=[];this.future=[]
     const {W,H}=this
+    if(this.expanded?.anchor){
+      const child=attachWord(this.c,this.nodes,W,H,this.expanded.anchor,word,this.focus)
+      if(child){
+        this.focus[child.slot]=child.index;this.auto=false;this.show('branch')
+        this.commit(false);this.voice.play(5)
+      }
+      return
+    }
     const spot=this.near.find(g=>g.text===word)
     const members=group(this.nodes,this.slot)
     let p={x:spot?.x??W*.64,y:spot?.y??H*.64}
@@ -486,6 +563,7 @@ export class Stage{
       b.onfocus=()=>{
         const g=this.shown.glyphs.find(g=>g.id===n.id)
         if(g&&this.inspectable)this.track(g)
+        if(g&&this.mode==='spatial'){this.browse=forkOf(this.nodes,n.id,g.runs[0]?.start);this.wake()}
       }
       b.onblur=()=>this.unpin()
       b.onclick=()=>{
@@ -493,23 +571,25 @@ export class Stage{
           const r=this.shown.glyphs.find(g=>g.id===n.id)?.runs[0]
           if(r)this.write({x:n.x*this.W,y:n.y*this.H},{id:n.id,start:r.start,end:r.end})
         }
-        else if(n.slot>=0)this.choose(n)
+        else if(this.mode==='spatial'){
+          const fork=forkOf(this.nodes,n.id)
+          if(fork)this.expand(fork)
+        }else if(n.slot>=0){
+          const active=this.shown.glyphs.find(g=>g.id===n.id)
+          if(active)this.choose(active)
+        }
       }
       this.keys.appendChild(b)
     }
   }
   private choose(g:{slot:number,index:number}){
-    this.focus[g.slot]=g.index
-    if(this.mode==='spatial'){this.setSlot(g.slot);return}
     if(this.mode==='mix'){
-      if(g.slot!==this.slot){this.setSlot(g.slot);return}
       const anchor=this.projected?.anchors[g.index]
-      if(anchor)this.mixAt(project(anchor,this.cam,this.W,this.H))
+      if(this.vec&&anchor)this.mixAt(project(anchor,this.cam,this.W,this.H))
       this.draggingPoint=undefined
-    }else{
-      this.slot=g.slot;this.updateBlend(true)
-      if(this.mode==='layer')this.transition(.61)
-      this.onUpdate()
+    }else if(this.mode==='layer'){
+      this.focus[g.slot]=g.index;this.slot=g.slot;this.updateBlend(true)
+      this.transition(.74,'none');this.onUpdate()
     }
     this.voice.play(g.index+1)
   }
@@ -522,8 +602,8 @@ export class Stage{
     if(this.hovered?.id===next?.id)return
     this.hovered=next;this.onInspect();this.wake()
   }
-  idle(){this.unpin()}
-  unpin(){this.track()}
+  idle(){if(!this.browse)this.unpin()}
+  unpin(){if(this.browse){this.browse=undefined;this.wake()}this.track()}
   private listen(){
     const canvas=this.canvas
     const pos=(e:PointerEvent)=>{
@@ -534,6 +614,7 @@ export class Stage{
       if(!e.isPrimary||e.button!==0)return
       this.finish();this.unpin();this.velocity={x:0,y:0}
       const p=pos(e),hit=this.find(p,e.pointerType==='touch'?11:5)
+      this.tracking=this.mode==='spatial'?forkAt(this.nodes,this.shown.glyphs,p,e.pointerType==='touch'?11:5):undefined
       const range=hit&&this.mode==='branch'?wordAt(hit,p,e.pointerType==='touch'?11:5):undefined
       const node=this.nodes.find(n=>n.id===hit?.id)
       const anchor=node&&hit?{x:hit.x,y:hit.y}:undefined
@@ -548,6 +629,12 @@ export class Stage{
         if(e.pointerType==='touch')return
         if(this.mode==='branch'){
           if(canvas.style.cursor!=='text')canvas.style.cursor='text'
+          return
+        }
+        if(this.mode==='spatial'){
+          const f=forkAt(this.nodes,this.shown.glyphs,p)
+          if(f?.key!==this.browse?.key){this.browse=f;this.wake()}
+          canvas.style.cursor=f?'zoom-in':'grab'
           return
         }
         const g=this.find(p)
@@ -565,7 +652,11 @@ export class Stage{
         this.freezePlacement()
         gsap.killTweensOf(this.tween);this.tween.t=1;this.tween.intro=1
       }
-      d.moved=true
+      if(!d.moved&&this.mode==='spatial'&&!this.tracking){
+        const options=this.shown.glyphs.filter(g=>g.slot>=0).sort((a,b)=>distance(d.p,a)-distance(d.p,b))
+        this.tracking=options.map(g=>forkOf(this.nodes,g.id)).find(Boolean)
+      }
+      d.moved=true;this.tapped=undefined
       const now=performance.now()
       if(d.blend)this.mixAt(p)
       else if(this.is3D){
@@ -595,19 +686,25 @@ export class Stage{
         this.wake();return
       }
       const node=this.nodes.find(n=>n.id===g?.id)
-      if(d.blend)return
+      if(d.blend||this.mode==='mix'&&this.tween.t<.92)return
+      if(this.mode==='spatial'){
+        const f=this.tracking,at=performance.now()
+        if(f&&this.tapped?.key===f.key&&at-this.tapped.at<440&&distance(this.tapped.p,p)<16)this.expand(f)
+        else{
+          this.browse=f;this.tapped=f?{p,at,key:f.key}:undefined;this.wake()
+        }
+        return
+      }
       if(g?.slot===-2)this.onSuggestion(g.text)
       else if(this.mode==='branch'){
         if(node&&d.range&&!d.shift){
-          if(node.slot>=0)this.choose(node)
           this.write(p,d.range)
         }else if(!g||d.shift)this.write(p,undefined,d.shift)
       }else if(g){
         if(g.slot>=0)this.choose(g)
-      }else if(this.mode==='mix')this.mixAt(p)
-      else if(this.focused)this.back()
+      }else if(this.mode==='mix')this.back()
     })
-    canvas.addEventListener('pointerleave',()=>{if(!this.drag)this.track()})
+    canvas.addEventListener('pointerleave',()=>{if(!this.drag)this.unpin()})
     canvas.addEventListener('pointercancel',()=>{
       if(this.drag?.moved&&this.drag.anchor&&this.mode==='branch')this.commit(false)
       this.drag=undefined;this.velocity={x:0,y:0};this.unpin()

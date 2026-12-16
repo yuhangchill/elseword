@@ -10,7 +10,9 @@ import type {Vec} from './logic.ts'
 import {el,all,get,set,two,drawUI,icon,toast,safe} from './ui.ts'
 import {chooseFace,isSans,han} from './ink.ts'
 import {writeSheet,exportSheet,personal,versions,remember} from './studio.ts'
-import {shelves,lexicon,translations} from './words.ts'
+import {translations} from './words.ts'
+import {scopes,candidates} from './candidates.ts'
+import type {Scope} from './candidates.ts'
 import {centered,indexEmbeddings} from './embeddings.ts'
 let mean:Vec
 
@@ -27,20 +29,36 @@ const findPiece=(hash:string)=>{
 }
 chooseFace(get('face')!=='serif')
 const s=new Stage(findPiece(location.hash.slice(1)))
+const savedScope=get('scope') as Scope
+s.configure(scopes.includes(savedScope)?savedScope:'all',Number(get('spread'))||.72)
 const action=el('#action'),detail=el('#detail'),probe=el('#probe')
 const near=el('#neighbors'),suggestion=el('#suggestion'),rank=el('#rank')
 let worker:Worker|undefined,work='idle',progress=0,ready=false,failed=false
+const panels=new ResizeObserver(()=>{
+  const menu=sheet.open?sheet:near.hidden?undefined:near
+  s.cover(menu?.getBoundingClientRect())
+})
+panels.observe(near);panels.observe(sheet)
 let panel=false,selection='',vecInspect='',rowCount=0
 const paths=(p:Piece)=>p.links?.map(([n,u])=>`<a href="${safe(u)}" target="_blank" rel="noreferrer">${safe(n)}${icon('up')}</a>`).join('')??''
 function open(body:string,cls=''){
   if(sheet.open)sheet.querySelector('video')?.pause()
   near.hidden=true;panel=false
   s.pause(true)
-  sheet.className=cls
+  const dock=cls||(/id="draft"/.test(body)?'editor':'utility')
+  const anchor=el(dock==='library'||dock==='credit'?'#selector':dock==='utility'?'#utils':'#info').getBoundingClientRect()
+  sheet.className=dock
+  sheet.style.setProperty('--anchor-top',anchor.bottom+11+'px')
+  sheet.style.setProperty('--anchor-bottom',innerHeight-anchor.top+7+'px')
+  sheet.style.setProperty('--anchor-left',anchor.left+6+'px')
+  sheet.style.setProperty('--anchor-width',Math.ceil(anchor.width)+24+'px')
   el('#sheetContent').innerHTML=body
+  sheet.setAttribute('aria-label',sheet.querySelector('h2,.micro')?.textContent||'Elseword')
   if(!sheet.open)sheet.showModal()
+  if(!['film','editor'].includes(dock))s.pause(false)
   sheet.scrollTop=0
-  gsap.fromTo(sheet,{opacity:.3,y:s.stopMotion?0:15},{opacity:1,y:0,duration:s.stopMotion?0:.35,ease:'power3.out'})
+  gsap.killTweensOf(sheet)
+  if(!s.stopMotion)gsap.fromTo(sheet,{y:['library','credit','utility'].includes(dock)?5:-5},{y:0,duration:.24,ease:'power3.out'})
 }
 function close(){
   sheet.querySelector('video')?.pause()
@@ -49,6 +67,7 @@ function close(){
 sheet.addEventListener('close',()=>{
   if(sheet.open)return
   el('#sheetContent').replaceChildren()
+  s.cover()
   s.pause(false)
 })
 sheet.addEventListener('click',e=>{if(e.target===sheet)close()})
@@ -71,24 +90,24 @@ el('#brand').onclick=()=>change(pieces[0],'branch')
 el('#collection').onclick=()=>{
   const draft=versions()[0]
   const list=draft?[...pieces,personal(draft.script,draft.line,draft.board,draft.selection,draft.sourceId)]:pieces
-  open(`<div class="micro">ELSEWORD &nbsp; / &nbsp; ${two(pieces.length)}</div>
-    <h2>${t('Choose a sentence','换一句话')}</h2>
-    ${list.map((p,i)=>`<button class="listItem" data-id="${i}" aria-current="${s.piece.id==='draft'?p.id==='draft':i===collectionIndex(s.piece.id)}">
-      <span class="micro">${p.id==='draft'?'—':two(i+1)}</span><span>${p.title[zh]}</span><small>${p.author==='Elseword'?t('Original example','原创示例'):p.author||p.type[zh]}</small></button>`).join('')}`)
+  open(`<h2>${t('Readings','选段')}</h2>
+    <div class="choices">${list.map((p,i)=>`<button class="piece" data-id="${i}" aria-current="${s.piece.id==='draft'?p.id==='draft':i===collectionIndex(s.piece.id)}">
+      <span>${safe(p.title[zh])}</span><small>${safe(p.author==='Elseword'?t('Original example','原创示例'):p.author||p.type[zh])}</small><span class="micro">${p.id==='draft'?'✳':two(i+1)}</span></button>`).join('')}</div>`,'library')
   all('[data-id]').forEach(b=>b.onclick=()=>change(list[Number(b.dataset.id)]))
+  el('.piece[aria-current=true]')?.scrollIntoView({block:'nearest'})
 }
 function about(){
-  open(`<div class="micro">ELSEWORD &nbsp; / &nbsp; 叠言</div>
-  <h2>${t('Where does a sentence branch?','一句话说到哪儿，会分叉？')}</h2>
-  <p>${t('Sometimes a thought becomes clearer as you say it. Keep the beginning, try a different verb, qualify a claim, or finish the sentence another way.','说到一半，你大概知道自己想说什么了。也许只要换个动词，加一句限定。也许，连后半句是谁在做这件事都变了。把前面已经说好的部分留住，从这里分叉。')}</p>
+  open(`<h2>Elseword</h2>
+  <p>${t('You start a sentence. Halfway through, two endings occur to you. Keep both where the thought divided.','说到半句，忽然有了两种结尾。在念头分开的地方，把它们都留下。')}</p>
   <h3>2D</h3>
-  <p>${t('Click a word to add a reading beneath it. Click empty space to write freely. Enter commits the words. Esc cancels an unfinished entry. You can move committed words, and their text stays intact. Shift-click starts a separate group.','点一个词，在它下方接另一种说法。点空白处自由书写，回车落字，Esc 放弃这次输入。落下的字可以移动，不能涂改。按住 Shift 点空白处另起一组。')}</p>
-  <p>${t('Text opens a separate draft for transcripts. Repeated fillers are trimmed on entry. Open Line to see the original, including pauses. Arrange previews a compact layout. Switch it off to recover your positions.','「文本」可以另开一份口述草稿。落字时自动略去重复的气口。「原句」保留最初说法。点「排齐」预览紧凑布局，再点一次回到原位。')}</p>
+  <p>${t('Click anywhere to write. Click a word to branch, even inside a branch. Enter commits, Esc cancels. Drag to move. Shift-click starts another group.','点空白落笔，点词分叉，分支里还能再分。回车落字，Esc 放弃。拖动移位，Shift 点按另起一组。')}</p>
   <h3>3D</h3>
-  <p>${t('Drag to turn. Click a branch to focus it. Hover there to inspect the first 12 coordinates of a 384-dimensional vector. Nearby words opens the blend. Drag the small cross to change the weights. Esc steps back.','拖动旋转，点一条分支聚焦。在这里悬停才显示词向量的前 12 维。打开「附近的词」，拖动小十字调整各词权重。Esc 逐层返回。')}</p>
-  <p>${t('MiniLM vectors are centered and normalized. Suggestions use cosine similarity to the normalized blend within a limited vocabulary. The spatial layout is a reading aid.','词向量由 MiniLM 计算，减去词表均值并归一化。建议词按与加权结果的余弦相似度排列。空间排布帮助阅读，候选只来自有限词表。')}</p>
-  <p>${t('F changes type, W opens a blank page, 1–4 switch views. Click the credit for the source. Drafts stay in this browser.','F 换字体，W 新写，1–4 切换视图。点左下角署名看出处。草稿只存在当前浏览器。')}</p>
-  <div class="sources"><a href="https://github.com/yuhangchill/elseword" target="_blank" rel="noreferrer">${t('Project & reading list','项目及参考文献')} ${icon('up')}</a></div>`)
+  <p>${t('Drag to turn. Hover to trace a phrase back to the word it changes. Double-click that fork to open it. Drag the cross to mix, Esc to return.','拖动旋转，悬停看分支与它修饰的词。双击这处分叉展开，拖十字调权重，Esc 返回。')}</p>
+  <p>${t('Word positions set the turn of the page. Only nearby words use MiniLM similarity. Hover inside an open fork for 12 of 384 coordinates.','词在纸面的位置决定弯转。近邻按 MiniLM 余弦相似度排列。展开后悬停，可看 384 维中的前 12 维。')}</p>
+  <h3>${t('Line / Layer','原句 / 叠写')}</h3>
+  <p>${t('Line keeps the source. Layer brings a chosen reading together letter by letter. Your drafts stay in this browser.','「原句」保留原文。「叠写」逐字收合一条读法。你的草稿保存在当前浏览器里。')}</p>
+  <p class="micro">${t('W New    F Type    1–4 Views','W 新写    F 字体    1–4 视图')}</p>
+  <div class="sources"><a href="https://github.com/yuhangchill/elseword${zh?'/blob/main/README.zh-CN.md':''}" target="_blank" rel="noreferrer">${t('Project & sources','项目与出处')} ${icon('up')}</a></div>`,'about')
 }
 el('#info').onclick=about
 function note(){
@@ -100,7 +119,7 @@ function note(){
    ${variation?`<p>${t('This is the source of your draft. New readings belong to your local copy.','这里展示的是草稿所据的原文。你添加的读法只在本机副本里。')}</p>`:''}
    <div class="sources">${paths(p)}
    ${p.id==='speed'||p.id==='speed-zh'?`<button class="help" id="translation">${p.id==='speed'?t('Read the Chinese adaptation','看中文译例'):t('Read the English original','回到英语原文')} ${icon('right')}</button>`:''}</div>
-   <div class="actions"><button id="return" class="secondary">${t('Back','返回')}</button><button class="primary" id="remix">${icon('pen')} ${t('Write a variation','改写一份')}</button></div>`)
+   <div class="actions"><button id="return" class="secondary">${t('Back','返回')}</button><button class="primary" id="remix">${icon('pen')} ${t('Write a variation','改写一份')}</button></div>`,'credit')
   if(el('#translation'))el('#translation').onclick=()=>change(p.id==='speed'?translatedRate:findPiece('speed'),'branch')
   el('#return').onclick=close
   el('#remix').onclick=()=>writer(personal(s.piece.script,s.piece.line,s.piece.board,s.focus,sourceOf(s.piece)?.id))
@@ -113,7 +132,7 @@ function fresh(){
 el('#write').onclick=fresh
 el('#save').onclick=()=>exportSheet(s,t,open)
 el('#watch').onclick=()=>{
-  open(`<video playsinline controls preload="metadata" aria-label="Elseword" src="./elseword.mp4?v=0.3.0"></video>`,'film')
+  open(`<video playsinline controls preload="metadata" aria-label="Elseword" src="./elseword.mp4?v=1.1.0"></video>`,'film')
   const video=el<HTMLVideoElement>('video')
   video.addEventListener('error',()=>{el('#sheetContent').innerHTML=`<p style="padding:60px">${t('The film is also available on the','影片也可以从这里观看')} <a href="https://github.com/yuhangchill/elseword/releases/latest" target="_blank" rel="noreferrer">GitHub Release</a>.</p>`})
   void video.play().catch(()=>{})
@@ -142,9 +161,35 @@ function showMode(view:Mode){
   if(view!==s.mode){vecInspect='';selection='';s.show(view)}
 }
 all('[data-view]').forEach(b=>b.onclick=()=>showMode(b.dataset.view as Mode))
-el('#lang').onclick=()=>{
-  zh=1-zh;set('lang',zh?'zh':'en');drawUI(zh);soundLabel();update();inspect()
+function settings(){
+  const labels=[t('English only','仅英文'),t('English and Chinese','中文和英文'),t('All languages','不限语言')]
+  open(`<h2>${t('Settings','设置')}</h2>
+    <h3>${t('Interface','界面语言')}</h3>
+    <div class="options">${['English','中文'].map((name,i)=>`<button data-language="${i}" aria-pressed="${zh===i}">${name}</button>`).join('')}</div>
+    <h3>${t('Nearby words','附近的词')}</h3>
+    <div class="options">${scopes.map((id,i)=>`<button data-scope="${id}" aria-pressed="${s.scope===id}">${labels[i]}</button>`).join('')}</div>
+    <label for="spread">${t('Axis scale','坐标轴范围')}<output class="micro" for="spread">${Math.round(s.spread*100)}%</output></label>
+    <input id="spread" type="range" min="50" max="100" step="1" value="${Math.round(s.spread*100)}">
+    `,'settings')
+  all('[data-language]').forEach(b=>b.onclick=()=>{
+    zh=Number(b.dataset.language);set('lang',zh?'zh':'en')
+    drawUI(zh);soundLabel();update();inspect();settings()
+    el(`[data-language="${zh}"]`).focus({preventScroll:true})
+  })
+  all('[data-scope]').forEach(b=>b.onclick=()=>{
+    const value=b.dataset.scope as Scope
+    set('scope',value);selection='';vecInspect=''
+    s.configure(value,s.spread)
+    all('[data-scope]').forEach(a=>a.setAttribute('aria-pressed',String(a===b)))
+  })
+  const slider=el<HTMLInputElement>('#spread')
+  slider.oninput=()=>{
+    const scale=Number(slider.value)/100
+    el('.settings output').textContent=slider.value+'%'
+    set('spread',String(scale));s.configure(s.scope,scale)
+  }
 }
+el('#settings').onclick=settings
 function modelButton(){
   if(work==='running')return `<span>${t('Loading locally','正在本地载入')} <span id="loading">${progress}%</span></span>`
   if(!ready)return failed?`<button id="retry">${t('Retry vocabulary','重新载入词表')}</button>`:t('Loading vocabulary…','载入词表…')
@@ -236,27 +281,26 @@ function update(){
     slider.oninput=()=>{slider.style.setProperty('--value',slider.value+'%');s.setPressure(Number(slider.value)/100)}
     el('#rotate').onclick=()=>{
       if(!s.words.length)return
-      s.focus[s.slot]=(s.focus[s.slot]+1)%s.words.length;s.transition(.66);s.voice.play(s.focus[s.slot]+1)
+      // Advance the last fork first. A paired historical reading can move
+      // from the final wording straight back to the earliest wording.
+      for(let i=s.focus.length-1;i>=0;i--){
+        s.focus[i]=(s.focus[i]+1)%s.phrase.slots[i].length
+        if(s.focus[i])break
+      }
+      s.transition(.79,'none');s.voice.play(s.focus[s.slot]+1)
       el('#keys').setAttribute('aria-label',s.reading)
     }
   }
   if(s.mode==='spatial'){
-    const groups=s.phrase.slots.length
-    if(!s.focused)action.innerHTML=`<span>${t('Drag to rotate','拖动旋转')}</span>
-      ${groups?`<button id="focus">${t('Focus a fork','聚焦分叉')} ${icon('right')}</button>`:''}`
-    else action.innerHTML=`<button id="returnSpace">${icon('left')} ${t('All','全部')}</button>
-      ${groups>1?`<button id="slot">${t('Fork','分叉')} ${s.slot+1} / ${groups} ${icon('right')}</button>`:''}
-      ${s.vec?`<button id="discover">${t('Nearby words','附近的词')} ${icon('up')}</button>`:modelButton()}`
-    if(el('#focus'))el('#focus').onclick=()=>s.setSlot(s.slot)
-    if(el('#slot'))el('#slot').onclick=()=>s.setSlot((s.slot+1)%groups)
-    if(el('#discover'))el('#discover').onclick=()=>showMode('mix')
+    const any=s.phrase.slots.some(words=>words.length>1)
+    action.innerHTML=`<span>${t('Drag to rotate','拖动旋转')}</span>${any?`<span>${touch?t('Double-tap a fork','轻点两次展开分叉'):t('Double-click a fork','双击展开分叉')}</span>`:''}`
   }
   if(s.mode==='mix'){
-    action.innerHTML=`<button id="returnSpace">${icon('left')} ${t('Fork','分叉')}</button>
-    <span class="hint">${t('Drag the cross to blend','拖动十字混合')}</span>
-    <button id="panel">${t('List','词表')} ${icon('up')}</button><button id="reset">${icon('reset')}${t('Equal weights','等权')}</button>`
-    el('#reset').onclick=()=>{s.center();s.voice.play(3)}
-    el('#panel').onclick=()=>{panel=!panel;near.hidden=!panel;renderRanks(true)}
+    action.innerHTML=`<button id="returnSpace">${icon('left')} ${t('Browse','浏览')}</button>`+
+      (s.vec?`<span class="hint">${t('Drag the cross to blend','拖动十字混合')}</span>
+      <button id="panel">${t('Nearby words','附近的词')} ${icon('up')}</button><button id="reset">${icon('reset')}${t('Equal weights','等权')}</button>`:modelButton())
+    if(el('#reset'))el('#reset').onclick=()=>{s.center();s.voice.play(3)}
+    if(el('#panel'))el('#panel').onclick=()=>{panel=!panel;near.hidden=!panel;renderRanks(true)}
     if(panel)renderRanks(true)
   }
   if(el('#returnSpace'))el('#returnSpace').onclick=()=>{panel=false;near.hidden=true;s.back()}
@@ -266,12 +310,12 @@ function update(){
 function renderRanks(force=false){
   if(s.mode!=='mix'||near.hidden)return
   if(!s.vec){rank.replaceChildren();rowCount=0;suggestion.textContent=t('Waiting for word vectors','等待词向量');return}
-  const group=s.piece.shelf
-  const candidates=s.wide||group==='all'?lexicon:shelves[group]
+  const group=s.theme==='all'||candidates(s.theme,s.scope)===candidates('all',s.scope)?'all':s.theme
+  const count=s.pool.length
   const list=s.ranked
-  const n=s.compact?(s.H<480?2:3):s.H<285?3:s.H<430?4:5
+  const n=Math.min(list.length,s.compact?(s.H<480?2:3):s.H<285?3:s.H<430?4:5)
   if(force||rowCount!==n){
-    el('#sort').innerHTML=(group==='all'?t('All','全部'):s.wide?t('All words','全部词'):t('Theme','主题词'))+' · '+candidates.length+(group==='all'?'':icon('down'))
+    el('#sort').innerHTML=(group==='all'?t('All','全部'):s.wide?t('All words','全部词'):t('Theme','主题词'))+' · '+count+(group==='all'?'':icon('down'))
     el<HTMLButtonElement>('#sort').disabled=group==='all'
     rank.innerHTML=Array.from({length:n},()=>`<button class="rankRow"><span class="word"></span><span class="micro"></span></button>`).join('')
     rowCount=n
@@ -290,6 +334,7 @@ function renderRanks(force=false){
     b.lastElementChild!.textContent=score.toFixed(3)
     b.setAttribute('aria-pressed',String(word===selection))
   })
+  if(selection&&!list.some(a=>a.word===selection))selection=''
   if(selection){
     const word=selection
     const copy=translations[word]?.[zh]??word
@@ -366,7 +411,7 @@ window.addEventListener('hashchange',()=>change(findPiece(location.hash.slice(1)
 async function load(){
   failed=false
   try{
-    const response=await fetch('./lexicon.f32?v=0.3.0')
+    const response=await fetch('./lexicon.f32?v=1.1.0')
     if(!response.ok)throw Error('lexicon')
     const buffer=new Float32Array(await response.arrayBuffer())
     mean=indexEmbeddings(buffer,s.bank)

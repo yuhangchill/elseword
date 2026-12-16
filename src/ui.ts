@@ -29,7 +29,6 @@ export function drawUI(zh:number){
   all('[data-icon]').forEach(i=>i.innerHTML=icon(i.dataset.icon!))
   all('[data-en]').forEach(e=>e.textContent=(zh?e.dataset.zh:e.dataset.en)!)
   all('[data-label]').forEach(e=>{e.title=e.dataset.label!.split('|')[zh];e.setAttribute('aria-label',e.title)})
-  el('#lang').textContent=zh?'EN':'中文'
 }
 let notice:number
 export function toast(message:string){

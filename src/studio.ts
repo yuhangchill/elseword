@@ -21,6 +21,7 @@ export function validBoard(data:unknown):data is Placed[]{
     if(n.turn!==undefined&&(!Number.isInteger(n.turn)||n.turn<0||n.turn>n.text.length))return false
     if(n.span!==undefined&&(!Number.isFinite(n.span)||n.span<=0||n.span>1))return false
     if(n.join!==undefined&&(typeof n.join!=='string'||!/^[\s]*$/u.test(n.join)))return false
+    if(n.along!==undefined&&(!Array.isArray(n.along)||n.along.length>data.length||!n.along.every((id:unknown)=>typeof id==='string')))return false
     if(n.within&&(!Array.isArray(n.within)||n.within.length!==2||!n.within.every(Number.isInteger)||
       n.within[0]<0||n.within[1]<=n.within[0]||!data.some(p=>p?.id===n.parent&&typeof p.text==='string'&&p.text.length>=n.within[1])))return false
     if(n.gaps&&(!Array.isArray(n.gaps)||!n.gaps.every((p:unknown)=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite))))return false
@@ -188,6 +189,10 @@ export function writeSheet(s:Stage,t:Tr,open:Open,apply:(p:Piece)=>void,initial?
 }
 export function exportSheet(s:Stage,t:Tr,open:Open){
   const line=s.reading
+  // Capture the page before the export panel makes space for its own words.
+  const snapshot=document.createElement('canvas')
+  snapshot.width=s.canvas.width;snapshot.height=s.canvas.height
+  snapshot.getContext('2d')!.drawImage(s.canvas,0,0)
   open(`<span class="micro">ELSEWORD &nbsp; / &nbsp; ${t('EXPORT','导出')}</span>
     <h2>${t('Keep a reading','留下一种读法')}</h2>
     <blockquote>${safe(line)}</blockquote><p>${t('The text file keeps every branch, the current reading and the original line. PNG captures this view. JSON keeps the word positions and can be reopened.','文本文件保留分叉、当前读法和原句。PNG 保留当前画面。JSON 保留词的位置，之后可以重新打开。')}</p>
@@ -204,11 +209,7 @@ export function exportSheet(s:Stage,t:Tr,open:Open){
   el('#json').onclick=()=>download(new Blob([JSON.stringify({format:'Elseword/1',script:p.script,line:p.line,board:s.nodes,selection:s.focus,sourceId:base?.id},null,2)],{type:'application/json'}),file+'.json')
   el('#txt').onclick=()=>download(new Blob([[p.script,line,p.line,citation,...(base?.links??[]).map(([n,u])=>n+' '+u)].join('\n\n')],{type:'text/plain'}),file+'.txt')
   el('#png').onclick=()=>{
-    const canvas=document.createElement('canvas')
-    canvas.width=s.canvas.width;canvas.height=s.canvas.height
-    const c=canvas.getContext('2d')!
-    c.fillStyle='#000';c.fillRect(0,0,canvas.width,canvas.height);c.drawImage(s.canvas,0,0)
-    canvas.toBlob(b=>{if(b)download(b,file+'.png')})
+    snapshot.toBlob(b=>{if(b)download(b,file+'.png')})
   }
   el('#copy').onclick=async()=>{
     try{await navigator.clipboard.writeText(p.script);el('#copy').textContent=t('Copied','已复制')}

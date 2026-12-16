@@ -3,7 +3,7 @@ import type {Phrase,XY,Vec} from './logic.ts'
 
 export type Ctx=CanvasRenderingContext2D
 // Offsets refer to the source string in UTF-16, the same convention as DOM selection.
-export type Run=XY & {text:string,start:number,end:number,w:number,angle?:number,k?:number,cut?:number}
+export type Run=XY & {text:string,start:number,end:number,w:number,angle?:number,k?:number,cut?:number,shade?:number,origin?:string}
 export type Glyph=XY & {
   id:string,text:string,w:number,h:number,size:number,alpha:number,italic:boolean,
   slot:number,index:number,lines:string[],runs:Run[],reveal?:number,start?:number,end?:number
@@ -28,16 +28,23 @@ export function measure(c:Ctx,t:string,font:string){
   c.font=font
   return c.measureText(t).width
 }
+// Reveal whole grapheme clusters. A combining accent, surrogate pair or
+// joined emoji stays with the letter it belongs to. Never crop a glyph.
+export function letters(s:string){
+  return characters?Array.from(characters.segment(s),a=>a.segment):Array.from(s)
+}
+export function prefix(s:string,progress:number){
+  if(progress>=1)return s
+  if(progress<=0)return ''
+  const parts=letters(s)
+  return parts.slice(0,Math.round(parts.length*progress)).join('')
+}
 export function label(c:Ctx,s:string,x:number,y:number,size:number,alpha=1,italic=false,progress=1){
-  if(progress<=0)return
-  c.font=face(size,italic&&!han(s));c.textAlign='center';c.textBaseline='alphabetic'
+  const text=prefix(s,progress)
+  if(!text)return
+  c.font=face(size,italic&&!han(s));c.textAlign='left';c.textBaseline='alphabetic'
   c.fillStyle=color(alpha)
-  if(progress<1){
-    const w=c.measureText(s).width
-    c.save();c.beginPath();c.rect(x-w/2-size*.12,y-size,w*progress+size*.12,size*2);c.clip()
-  }
-  c.fillText(s,x,y+size*(han(s)?.34:sans?.292:.306))
-  if(progress<1)c.restore()
+  c.fillText(text,x-c.measureText(s).width/2,y+size*(han(s)?.34:sans?.292:.306))
 }
 export function dot(c:Ctx,x:number,y:number,r:number,a=1){
   c.beginPath();c.arc(x,y,Math.max(.01,r),0,2*PI);c.fillStyle=color(a);c.fill()
@@ -56,7 +63,7 @@ function units(t:string){
 }
 // A single stable measure. Prefer a complete clause near the margin, never balance
 // every short clause into two half lines. Only a word wider than the page can break.
-export function wrap(c:Ctx,t:string,max:number,font:string){
+export function wrap(c:Ctx,t:string,max:number,font:string,live=false){
   c.font=font
   if(!Number.isFinite(max)||c.measureText(t).width<=max+.05)return [t]
   max=Math.max(max,1)
@@ -70,11 +77,11 @@ export function wrap(c:Ctx,t:string,max:number,font:string){
       const next=line+chunks[j]
       const width=c.measureText(next.trimEnd()).width
       if(width>max+.05&&j>i)break
-      if(width>max*.52&&/[，。！、？：；」）”》.,!?:;]$/u.test(next))last=j+1
+      if(width>max*(live?.72:.52)&&/[，。！、？：；」）”》.,!?:;]$/u.test(next))last=j+1
       line=next;j++
     }
     if(j<chunks.length&&last>i)j=last
-    else if(j<chunks.length&&j>i+1){
+    else if(!live&&j<chunks.length&&j>i+1){
       // A one-word orphan has no useful rhythm. Bring a short constituent
       // with it, without changing the number of lines.
       while(j>i+2&&c.measureText(chunks.slice(j).join('').trim()).width<max*.26&&
@@ -87,10 +94,10 @@ export function wrap(c:Ctx,t:string,max:number,font:string){
   }
   return lines.length?lines:[t]
 }
-export function glyph(c:Ctx,t:string,x:number,y:number,sz:number,id:string,slot=-1,index=-1,max=Infinity,turn?:number):Glyph{
-  const italic=slot>=0&&!han(t)
+export function glyph(c:Ctx,t:string,x:number,y:number,sz:number,id:string,slot=-1,index=-1,max=Infinity,turn?:number,roman=false,live=false):Glyph{
+  const italic=!roman&&slot>=0&&!han(t)
   const font=face(sz,italic)
-  const lines=turn&&turn<t.length?[...wrap(c,t.slice(0,turn).trim(),max,font),...wrap(c,t.slice(turn).trim(),max,font)]:wrap(c,t,max,font)
+  const lines=turn&&turn<t.length?[...wrap(c,t.slice(0,turn).trim(),max,font),...wrap(c,t.slice(turn).trim(),max,font)]:wrap(c,t,max,font,live)
   const w=Math.max(...lines.map(l=>measure(c,l,font)),.01)
   const runs:Run[]=[]
   let offset=0
@@ -127,24 +134,25 @@ export function drawGlyph(c:Ctx,g:Glyph,strength=0,scale=1){
   if(scale!==1)c.scale(scale,scale)
   c.font=face(g.size,g.italic)
   c.textAlign='center';c.textBaseline='alphabetic'
-  c.fillStyle=color(g.alpha+strength*.22)
   const rise=g.size*(han(g.text)?.34:sans?.292:.306)
-  const length=g.runs.reduce((sum,r)=>sum+r.w,0)
-  let remaining=length*progress
+  const length=progress<1?g.runs.reduce((sum,r)=>sum+r.w,0):0
+  let remaining=progress<1?length*progress:Infinity
+  let ink=-1
   for(const r of g.runs){
     if(remaining<=0)break
-    const cut=Math.min(1,r.cut??1,progress===1?1:remaining/Math.max(.01,r.w))
+    const cut=Math.min(1,r.cut??1,remaining/Math.max(.01,r.w))
     remaining-=r.w
-    if(cut<=0)continue
-    if(!r.angle&&(!r.k||r.k===1)&&cut===1)c.fillText(r.text,r.x,r.y+rise)
+    const text=prefix(r.text,cut)
+    if(!text)continue
+    const tone=(g.alpha+strength*.22)*(r.shade??1)
+    if(tone!==ink){c.fillStyle=color(tone);ink=tone}
+    if(!r.angle&&(!r.k||r.k===1)&&text===r.text)c.fillText(text,r.x,r.y+rise)
     else{
       c.save();c.translate(r.x,r.y)
       if(r.angle)c.rotate(r.angle)
       if(r.k)c.scale(r.k,r.k)
-      if(cut<1){
-        c.beginPath();c.rect(-r.w/2-g.size*.16,-g.size,r.w*cut+g.size*.16,2*g.size);c.clip()
-      }
-      c.fillText(r.text,0,rise);c.restore()
+      if(text!==r.text)c.textAlign='left'
+      c.fillText(text,text===r.text?0:-r.w/2,rise);c.restore()
     }
   }
   c.restore()
@@ -154,7 +162,7 @@ export function drawGlyph(c:Ctx,g:Glyph,strength=0,scale=1){
 // words in reading order. A repeated cue cannot steal a later word's destination.
 type Unit={g:Glyph,r:Run,key:string}
 function indexRuns(layout:Layout):Unit[]{
-  return layout.glyphs.flatMap(g=>g.runs.map(r=>({g,r,key:g.id+'@'+r.start+' '+r.text})))
+  return layout.glyphs.flatMap(g=>g.runs.map(r=>({g,r,key:(r.origin??g.id+'@'+r.start)+' '+r.text})))
 }
 function match(from:Layout,to:Layout){
   const old=indexRuns(from),next=indexRuns(to)
@@ -180,8 +188,40 @@ function match(from:Layout,to:Layout){
   }
   return {used,pairs}
 }
-export function motion(from:Layout,to:Layout){
+// A long clause can wrap to another line while a reading is pressed.
+// Solve the interval in which two translating word boxes would intersect.
+// Short paths keep their ink. A longer crossing path is retyped at its
+// destination, so that two pieces of type never have to pass through one another.
+type Track={x:number,y:number,dx:number,dy:number,w:number,h:number}
+function crosses(a:Track,b:Track){
+  let first=0,last=1
+  for(const [offset,speed,radius] of [[a.x-b.x,a.dx-b.dx,(a.w+b.w)/2-.14],[a.y-b.y,a.dy-b.dy,(a.h+b.h)/2-.08]]){
+    if(Math.abs(speed)<.0001){if(Math.abs(offset)>=radius)return false;continue}
+    const l=(-radius-offset)/speed,r=(radius-offset)/speed
+    first=Math.max(first,Math.min(l,r));last=Math.min(last,Math.max(l,r))
+    if(first>=last)return false
+  }
+  return true
+}
+function avoidCrossings(to:Layout,pairs:Map<Run,Unit>,used:Set<Run>){
+  const tracks=indexRuns(to).flatMap(({g,r})=>{
+    const previous=pairs.get(r)
+    if(!previous)return []
+    const {g:a,r:u}=previous
+    const x=a.x+u.x,y=a.y+u.y,dx=g.x+r.x-x,dy=g.y+r.y-y
+    return [{r,u,x,y,dx,dy,w:Math.max(u.w*(u.k??1),r.w*(r.k??1)),
+      h:Math.max(a.size*(u.k??1),g.size*(r.k??1)),dist:dx*dx+dy*dy}]
+  }).sort((a,b)=>a.dist-b.dist)
+  const accepted:Track[]=[]
+  for(const track of tracks){
+    if(accepted.some(t=>crosses(t,track))){
+      pairs.delete(track.r);used.delete(track.u)
+    }else accepted.push(track)
+  }
+}
+export function motion(from:Layout,to:Layout,layer=false){
   const {used,pairs}=match(from,to)
+  if(layer)avoidCrossings(to,pairs,used)
   const prev=new Map(from.glyphs.map(g=>[g.id,g]))
   const rest=from.glyphs.map(g=>({...g,id:'out/'+g.id,runs:g.runs.filter(r=>!used.has(r))})).filter(g=>g.runs.length)
   const enter=new Map<Run,[number,number]>()
@@ -191,10 +231,12 @@ export function motion(from:Layout,to:Layout){
     let x=0
     for(const r of newRuns){enter.set(r,[x,width]);x+=r.w}
   }
-  return (t:number):Layout=>{
-    if(t<=0)return from
-    if(t>=1)return to
-    const glyphs=to.glyphs.map(b=>{
+  const leave=rest.length?(enter.size?.31:.46):0,arrive=enter.size?(rest.length?.69:.54):1
+  return (time:number):Layout=>{
+    const t=layer?ease((time-leave)/(arrive-leave)):time
+    if(time<=0)return from
+    if(time>=1)return to
+    const glyphs:Glyph[]=to.glyphs.map(b=>{
       const a=prev.get(b.id)??b
       const x=lerp(a.x,b.x,t),y=lerp(a.y,b.y,t)
       const size=lerp(a.size,b.size,t)
@@ -202,7 +244,7 @@ export function motion(from:Layout,to:Layout){
         const pair=pairs.get(r)
         if(!pair){
           const [x,width]=enter.get(r)!
-          const revealed=clamp((t-.33)/.65)*width
+          const revealed=(layer?clamp((time-arrive)/(1-arrive)):clamp((t-.33)/.65))*width
           return {...r,cut:clamp((revealed-x)/Math.max(.001,r.w))*(r.cut??1)}
         }
         const {g,r:u}=pair
@@ -212,7 +254,10 @@ export function motion(from:Layout,to:Layout){
       })
       return {...b,x,y,size,runs,w:lerp(a.w,b.w,t),h:lerp(a.h,b.h,t)}
     })
-    if(t<.34)for(const g of rest)glyphs.push({...g,reveal:(g.reveal??1)*clamp(1-t/.34),runs:g.runs.map(r=>({...r,k:r.k??1,angle:r.angle??0,cut:r.cut??1}))})
+    for(const g of rest){
+      const q=layer?clamp((1-time/leave)*(1+.075*Math.max(0,g.index%3))):clamp(1-t/.34)
+      if(q>0)glyphs.push({...g,reveal:(g.reveal??1)*q})
+    }
     return {glyphs}
   }
 }

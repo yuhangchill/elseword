@@ -1,56 +1,78 @@
-# Elseword · 叠言
+# Elseword
 
-[在线试写 · Open the page](https://yuhangchill.github.io/elseword/?v=0.3.0#scope)　 [60 秒短片 · Film](https://yuhangchill.github.io/elseword/elseword.mp4?v=0.3.0)　 [例句与研究 · Reading notes](RESEARCH.md)
+[中文](README.zh-CN.md)
 
-> 后来我把那段录音又听了一遍，才明白自己舍不得删掉的，是<br>
-> 　　他的声音<br>
-> 　　他说的那句「我在听」<br>
-> 　　他说完以后，等我开口的那几秒钟。
+Write to the point where a sentence could go two ways. Keep both endings on the page.
 
-《那段录音》是 ChatGPT 为叠言写的虚构口述。作品收录 22 个例子，包含现场答问、手稿修订、诗文异读、并列描写和原创句子。点左下角署名可以看原句和出处。
+[Open the canvas](https://yuhangchill.github.io/elseword/?v=1.1.0#chords) · [Watch the film](https://yuhangchill.github.io/elseword/elseword.mp4?v=1.1.0) · [Watch a writing session](https://github.com/yuhangchill/elseword/releases/download/v1.1.0/Elseword-Live.mp4) · [Download the standalone page](https://github.com/yuhangchill/elseword/releases/download/v1.1.0/Elseword.html)
 
-## 在一个词下面继续写
+[![A shared opening splits into two readings of the last sentence of the First Inaugural Address.](docs/chords.png)](https://yuhangchill.github.io/elseword/?v=1.1.0#chords)
 
-打开[记者会答问](https://yuhangchill.github.io/elseword/?v=0.3.0#scope)，点 **why**，输入 `for which`。比原词宽出的部分会把后文推开。再点 **not**，输入 `never`。这个词落在另一处分叉之前，后面的 **why** 留在原位。这两个试写都是读者加的。
+In 1861, William H. Seward imagined old music returning to harmony. Abraham Lincoln heard a chorus growing louder. The opening example keeps Lincoln’s frame and puts two phrases from [Seward’s proposal](https://www.loc.gov/exhibits/lincoln/ext/transcription13.html) above corresponding phrases from [Lincoln’s address](https://www.loc.gov/exhibits/lincoln/ext/transcription14.html). Ellipses mark omissions. Crossed readings are editorial experiments.
 
-- 点空白处，光标落在哪里，就从哪里开始。回车或离开输入框会落字。按 Esc 可放弃还在输入的内容。已经写下的词可以拖动、接写，不能覆盖或擦掉。
-- 空白处的新说法会归入最近的一组。按住 Shift 点击可另起一组。草稿里的「排齐」临时收紧行距和位置，再点一次恢复手动摆放。
-- 「文本」另开一份草稿，可以用系统听写、粘贴口述或选中几个词分叉。试试 `我以为我在等[一个人|一句让我留下的话]。` 「试拆改口」和「试拆并列」会提出一个切分，确认前可以调整。
-- 落字时略去连续的「呃呃」「然后然后」等气口。「原句」保留最初的口述。「叠写」可以把一条读法压合成一句。
-- 在[雨刚停](https://yuhangchill.github.io/elseword/?v=0.3.0#rain)切到 3D，拖动旋转、点击分叉聚焦，再悬停看数字。「附近的词」中的十字能调整权重，点候选看放回句子里的读法。
+## Write inside a branch
 
-[里斯的英文演讲](https://yuhangchill.github.io/elseword/?v=0.3.0#speed)把共同的问法放在前面。[中文译例](https://yuhangchill.github.io/elseword/?v=0.3.0#speed-zh)把「得有多快」留在分支的后面。[《醉翁亭记》](https://yuhangchill.github.io/elseword/?v=0.3.0#seasons)里，四幅景象接回同一个句尾。
+Press **W**, click the page and type a sentence. Press Enter. Click a word to write another reading under it. You can do this on a branch you just wrote.
 
-## Try it in English
+The [screen recording](https://github.com/yuhangchill/elseword/releases/download/v1.1.0/Elseword-Live.mp4) starts with an abridged passage from Lincoln. All additions are original to the demonstration.
 
-Click **New** and type anywhere. Press Enter, then click one word to write a second reading beneath it. The original stays on the page. Drag to place words freely. Shift-click starts a separate group. **Arrange** previews a compact layout. **Text** opens a separate draft for dictation or longer phrases.
-
-Try [The platform](https://yuhangchill.github.io/elseword/?v=0.3.0#station) and [Only one reason?](https://yuhangchill.github.io/elseword/?v=0.3.0#scope). **Line** keeps the original transcript. **Layer** brings a reading together. In **3D**, click a fork before hovering for vector coordinates. The 3 × 4 readout shows the first 12 signed values of a 384-dimensional vector.
-
-| Shortcut | Action |
+| Time | Action |
 | --- | --- |
-| 1 / 2 / 3 / 4 | Original line, 2D, 3D, layering |
-| F / W | Switch serif and sans serif / write on a blank page |
-| Left / right arrows | Previous or next example |
-| Arrow keys in the blend | Move the cross |
-| Esc | Leave the current view or cancel an unfinished entry |
-| Cmd or Ctrl + Z | Undo a placement. Add Shift to redo. Committing words starts a new placement history. |
+| 00:13 | Click *memory* and write *the songs our mothers sang at dusk*. |
+| 00:20 | Click *songs* and write *old melodies*. |
+| 00:24 | Click *melodies* and write *hymns*. The word *old* is shared. |
+| 00:26 | Go back to *mothers* and add a relative clause. Only *sang at dusk* makes room. |
+| 00:43 | Press the two revisions into one reading with **Layer**. Return to **2D** to recover the positions. |
 
-## Run
+A short alternative can move the rest of its line by the additional width it needs, up to 5.5 em. Longer writing wraps from its own left edge. A manually placed group stays independent. **Arrange** previews a compact layout. Switch it off to return to your placements. Moving or writing while arranged adopts the preview.
 
-Use Node 24 and npm. Run `npm ci`, `npm test`, and `npm run dev` from the repository. `ELSEWORD_STRESS=1 npm test` also tries a new reading at every word in every example, in both typefaces at 13 viewport sizes. `npm run build` emits a static site in `dist/` with relative asset URLs. Serve it over HTTP. The film is a separate [release asset](https://github.com/yuhangchill/elseword/releases/tag/v0.3.0). Put it at `public/elseword.mp4` before building or render it locally.
+**Text** opens a separate copy for pasting or dictation. Select a constituent to branch it, or use `I thought I was waiting for [a train|someone to stop me from getting on it].` The text format accepts up to three flat groups. Write nested readings directly on the canvas. JSON preserves those relationships and positions. Plain text lists the resulting readings. PNG captures the view.
 
-The page accepts typed or pasted text and operating-system dictation. It has no microphone service. The suggestions in [revision.ts](src/revision.ts) use local patterns for Mandarin, English and a limited set of French cues, with at most one automated split per pass. They can misread a clause. You can always choose the span yourself. Text already omitted by a dictation engine cannot be recovered.
+## Read the page
 
-## Meaning and placement
+- **Line** keeps the original transcript. Repeated fillers can be removed from a reading while the original remains available.
+- **2D** is for writing. Drag committed words to move them. Clicking a word adds a reading at that occurrence. Shift-click starts another group. Esc cancels unfinished input.
+- **3D** is for browsing. Hover to highlight a fork and the words it modifies. Double-click the fork to open it. Drag the cross to change the blend. Hover inside the open fork to see twelve signed vector coordinates. Esc returns to the whole sentence.
+- **Layer** brings a reading together. The slider removes or restores whole characters. **Next reading** cycles through combinations.
 
-The shipped float32 index covers the examples and a small multilingual vocabulary. The [model](https://huggingface.co/Xenova/paraphrase-multilingual-MiniLM-L12-v2) runs mean pooling on one string at a time. Vectors are centered using the vocabulary mean and normalized. Weighted blends are normalized again. Candidates come from either a curated theme or the entire vocabulary, ranked by cosine similarity.
+Hover over **ⓘ** to reveal Film, New, type and Settings. Click the icon for a short guide. The interface language and nearby vocabulary are independent. Choose English, English and Chinese, or all available languages. The axis slider changes the display scale. The relative weights and scores stay fixed.
 
-For each neighboring word, an inverse-distance blend of the writer's anchors sets a baseline position. Three directions of residual variation spread the candidates around those anchors. The depth of the original words is a layout convention. A score measures proximity in this vocabulary. It cannot determine what a speaker intended.
+Click the title to browse 26 pieces. Try [Darwin’s two endings](https://yuhangchill.github.io/elseword/#forms), [a question about the word *sole*](https://yuhangchill.github.io/elseword/#scope), [a photograph](https://yuhangchill.github.io/elseword/#negative) or [an amendment to the minutes](https://yuhangchill.github.io/elseword/#minutes). The earlier original [The recording](https://yuhangchill.github.io/elseword/#voice) remains available. Click the credit to read a source note.
 
-New strings can use optional browser inference. Loading it fetches public model and runtime files. Drafts, positions and input text stay in the browser. There is no account or analytics service. Use **Export** for text, JSON or PNG. Reopen JSON from **Text**.
+| Keys | Action |
+| --- | --- |
+| 1 / 2 / 3 / 4 | Line / 2D / 3D / Layer |
+| F / W | Switch typeface / start a blank page |
+| Left / right | Previous or next piece |
+| Arrow keys inside an open fork | Move the blend point |
+| Esc | Cancel input or step back |
+| Cmd or Ctrl + Z | Undo a placement. Add Shift to redo. Committed text stays on the page. |
 
-### Build the index or film
+## Why the sentence turns
+
+The page is measured before it bends. Each word’s horizontal position sets its phase on a shallow cylinder. Sine and cosine move the word in height and depth. A smaller second harmonic changes the curvature. Each branch also arches away from the page by a factor of `sin(πu)`, where `u` runs from its first to last position. The ends meet the sentence again. Long, wrapped lines use less curvature.
+
+Inside an open fork, a reading’s index determines its height and angle around the center. This helix keeps targets legible as the camera turns. Its pitch and radius are design decisions. The camera readout gives yaw, pitch and scale. Neither shape measures a writer’s thoughts.
+
+Semantic calculations begin with [multilingual MiniLM](https://huggingface.co/Xenova/paraphrase-multilingual-MiniLM-L12-v2). The 384-dimensional vectors are centered and normalized. Moving the cross changes an inverse-distance weighting. Candidates are ranked by cosine similarity to the normalized mixture. Their positions combine the reading anchors with three directions of variation orthogonal to the differences between readings. The display starts at 72% scale. See [the geometry](src/space.ts) and [the evidence behind the examples](RESEARCH.md).
+
+## Local use
+
+The page accepts typing, pasting and operating-system dictation. It does not record audio. Filler cleanup and revision suggestions use local rules. The included index covers 2,730 strings, including the examples and a vocabulary of 1,961 candidates. A new phrase may require the optional model download. The browser fetches model files and runs inference locally. The text stays in the browser. Export JSON to keep a portable copy.
+
+Use Node 24 and npm. The extended test run tries a new reading at every word in the examples across screen sizes and typefaces.
+
+```sh
+npm ci
+npm test
+ELSEWORD_STRESS=1 npm test
+npm run dev
+npm run build
+```
+
+### Rebuild the vocabulary and film
+
+The index is checked in. Regeneration uses the pinned model in [model.ts](src/model.ts) or a model directory passed to the encoder. The film requires FFmpeg with libx264, Python, NumPy, SciPy and fonts that cover the example languages. Download the [rendered film](https://github.com/yuhangchill/elseword/releases/download/v1.1.0/Elseword.mp4) to `public/elseword.mp4` or render it before building a site with local film playback.
 
 ```sh
 node --experimental-strip-types scripts/encode.mjs
@@ -61,12 +83,4 @@ python3 film/sound.py sound.wav
 ffmpeg -i picture.mp4 -i sound.wav -c:v copy -af volume=-4dB -c:a aac -b:a 192k -movflags +faststart public/elseword.mp4
 ```
 
-Regeneration uses the pinned quantized model in `src/model.ts`. The film needs FFmpeg with libx264, Python with NumPy and SciPy, and suitable installed sans-serif Latin and CJK fonts. Its sound is synthesized from scratch. Font metrics vary by platform. The GSAP timeline and the interactive work share the same text, projection and vector code.
-
-## Reading
-
-- [Mitchell and Lapata, Vector-based Models of Semantic Composition](https://aclanthology.org/P08-1028/) compares multiple composition functions.
-- [McCarthy and Navigli, English Lexical Substitution Task](https://aclanthology.org/S07-1009/) puts substitution in context.
-- [Reimers and Gurevych, Making Monolingual Sentence Embeddings Multilingual](https://aclanthology.org/2020.emnlp-main.365/) describes the multilingual training approach.
-- Each historical text has a credit, source links, and an editorial note in [the example collection](src/pieces.ts).
-
+[Version 1.0](https://github.com/yuhangchill/elseword/releases/tag/v1.0.0) preserves the original fixed-placement milestone.

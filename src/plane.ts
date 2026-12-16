@@ -1,11 +1,11 @@
 import {clamp,parsePhrase} from './logic.ts'
 import type {XY,Phrase} from './logic.ts'
-import {face,measure,glyph,han,pointSize,leading,ease,morph} from './ink.ts'
+import {face,measure,glyph,han,pointSize,leading,motion} from './ink.ts'
 import type {Ctx,Glyph,Layout} from './ink.ts'
 
 export type Placed=XY & {
   id:string,text:string,slot:number,index:number,parent?:string,span?:number,
-  join?:string,within?:[number,number],gaps?:[number,number][],flow?:boolean,turn?:number,frame?:[number,number,boolean],manual?:boolean
+  join?:string,within?:[number,number],along?:string[],gaps?:[number,number][],flow?:boolean,turn?:number,frame?:[number,number,boolean],manual?:boolean,roman?:boolean,live?:boolean
 }
 export const groupCount=(nodes:Placed[])=>Math.max(-1,...nodes.map(n=>n.slot))+1
 export const group=(nodes:Placed[],slot:number)=>nodes.filter(n=>n.slot===slot).sort((a,b)=>a.index-b.index)
@@ -22,11 +22,55 @@ export function normalize(nodes:Placed[]){
   return nodes
 }
 export const columns=(nodes:Placed[])=>nodes.filter(n=>n.index<=0).map(n=>n.slot<0?[n]:group(nodes,n.slot))
+// Children point to a span of the exact line that was clicked. Resolve only
+// that path and the non-conflicting sibling choices retained by this reading.
+// A branch never needs to store another copy of the surrounding words.
+export function route(nodes:Placed[],selected:Placed){
+  const byId=new Map(nodes.map(n=>[n.id,n]))
+  const spans=new Map<string,Map<number,Placed>>()
+  const visit=(leaf:Placed)=>{
+    const seen=new Set<string>()
+    let n=leaf
+    while(n.within&&n.parent&&!seen.has(n.id)){
+      const parent=byId.get(n.parent)
+      if(!parent||parent.slot!==leaf.slot)break
+      seen.add(n.id)
+      const choices=spans.get(parent.id)??new Map<number,Placed>()
+      choices.set(n.within[0],n)
+      spans.set(parent.id,choices)
+      n=parent
+    }
+    return n
+  }
+  for(const id of selected.along??[]){
+    const prior=byId.get(id)
+    if(prior)visit(prior)
+  }
+  const root=visit(selected),applied:Placed[]=[]
+  const fragments:{id:string,start:number,from:number,to:number}[]=[]
+  let position=0
+  const segment=(n:Placed,a=0,b=n.text.length)=>{
+    if(b>a)fragments.push({id:n.id,start:a,from:position,to:position+b-a})
+    position+=b-a
+    return n.text.slice(a,b)
+  }
+  const expand=(n:Placed,depth:number):string=>{
+    const choices=spans.get(n.id)
+    if(!choices||depth>100)return segment(n)
+    let line='',cursor=0
+    for(const [start,child] of [...choices].sort((a,b)=>a[0]-b[0])){
+      if(start<cursor||applied.includes(child))continue
+      applied.push(child)
+      line+=segment(n,cursor,start)+expand(child,depth+1)
+      cursor=child.within![1]
+    }
+    return line+segment(n,cursor)
+  }
+  const text=expand(root,0)
+  return {root,text,applied,fragments}
+}
 export function expression(nodes:Placed[],n:Placed){
-  if(!n.within)return n.text
-  const parent=nodes.find(p=>p.id===n.parent)
-  if(!parent)return n.text
-  return parent.text.slice(0,n.within[0])+n.text+parent.text.slice(n.within[1])
+  return n.within?route(nodes,n).text:n.text
 }
 export function asPhrase(nodes:Placed[]):Phrase{
   const chunks:Phrase['chunks']=[]
@@ -94,14 +138,24 @@ export function setup(c:Ctx,script:string,W:number,H:number,_auto=false):Placed[
   })
   return arrange(c,nodes,W,H)
 }
+// Reuse only shaping. Positions, identities and local white space are fresh
+// for each proposal, and loading a typeface invalidates its measurements.
+const shapes=new WeakMap<Ctx,Map<string,Glyph>>()
+export function clearMeasurements(c:Ctx){shapes.delete(c)}
 export function typeset(c:Ctx,n:Placed,W:number,H:number,sz=pointSize(W,H)){
   const max=n.span?W*n.span:W*.91
-  const build=(limit:number)=>glyph(c,n.text,n.x*W,n.y*H,sz,n.id,n.slot,n.index,limit,n.turn)
-  if(!n.gaps?.length)return build(max)
-  // A wider reading occupies space only on its own line. If its continuation
-  // wraps, that new line starts at the original left margin.
-  const reserve=n.gaps.reduce((w,[,em])=>w+em*sz,0)
-  const g=build(Math.max(max-reserve,Math.min(max,sz*4)))
+  let cache=shapes.get(c)
+  if(!cache){cache=new Map();shapes.set(c,cache)}
+  const key=[face(sz),sz,n.slot>=0&&!n.roman,!!n.live,n.turn,max,n.text].join('/')
+  let shape=cache.get(key)
+  if(!shape){
+    shape=glyph(c,n.text,0,0,sz,n.id,n.slot,n.index,max,n.turn,n.roman,n.live)
+    if(cache.size>=256)cache.delete(cache.keys().next().value!)
+    cache.set(key,shape)
+  }
+  const g={...shape,id:n.id,x:n.x*W,y:n.y*H,slot:n.slot,index:n.index,runs:shape.runs.map(r=>({...r}))}
+  if(!n.gaps?.length)return g
+  // Make room on the clicked baseline without changing an earlier line break.
   for(const [end,em] of n.gaps){
     const pivot=g.runs.find(run=>run.end===end)
     if(!pivot)continue
@@ -135,12 +189,12 @@ export function arrange(c:Ctx,input:Placed[],W:number,H:number,_auto=true){
     })
     const next=groups[k+1]?.[0]
     const suffix=next&&terminal(next)?measure(c,next.text,face(sz))+sz*.021:0
-    const offsets=runs.map((g,i)=>{
-      const child=family[i],parent=runs.find(g=>g.id===child.parent)
-      if(!parent||!child.within)return 0
-      const r=parent.runs.find(r=>r.start===child.within![0])
-      return r?clamp(parent.w/2+r.x-r.w/2,0,Math.max(0,width-g.w-suffix)):0
-    })
+    const offsets:number[]=[]
+    for(const [i,g] of runs.entries()){
+      const child=family[i],pi=runs.findIndex(a=>a.id===child.parent)
+      const parent=runs[pi],r=child.within&&parent?.runs.find(a=>a.start===child.within![0])
+      offsets.push(r?clamp((offsets[pi]??0)+parent.w/2+r.x-r.w/2,0,Math.max(0,width-g.w-suffix)):0)
+    }
     const w=Math.max(...runs.map((g,i)=>g.w+offsets[i]))
     const h=runs.reduce((a,g)=>a+g.lines.length*step,0)
     const baseline=family.length===1?step/2:h/2
@@ -268,31 +322,61 @@ export function flat(c:Ctx,nodes:Placed[],W:number,H:number,size=pointSize(W,H))
   })
   return {glyphs}
 }
-export function layered(c:Ctx,nodes:Placed[],W:number,H:number,focus:number[],pressure:number):Layout{
+// A reading is continuous prose. Keep the individual source runs (and their
+// font styles) while breaking lines across group boundaries. A long option
+// should never force its short lead onto a line of its own.
+function readingPage(c:Ctx,nodes:Placed[],chosen:Placed[],W:number,H:number,base:Layout):Layout{
+  const size=pointSize(W,H),step=size*leading,width=W*.89
+  const glyphs=chosen.map(n=>{
+    const path=route(nodes,n)
+    const g=glyph(c,path.text,0,0,size,n.id,n.slot,n.index,width,undefined,n.roman)
+    if(n.within)for(const r of g.runs){
+      const part=path.fragments.find(s=>s.from<=r.start&&r.start<s.to)
+      if(part)r.origin=part.id+'@'+(part.start+r.start-part.from)
+    }
+    return g
+  })
+  const full=glyphs.flatMap((g,i)=>g.runs.map((r,j)=>{
+    const previous=g.runs[j-1]
+    const gap=j?g.text.slice(previous.end,r.start):i?
+      chosen[i].join??joiner(glyphs[i-1].text,g.text):''
+    const space=j&&previous.y===r.y?r.x-previous.x-(previous.w+r.w)/2:
+      gap?measure(c,gap,face(size,g.italic)):0
+    return {r,g,space}
+  }))
+  let x=0,row=0,w=0
+  for(const [i,{r,space}] of full.entries()){
+    const next=full[i+1]
+    const mark=next&&/^[.,!?;:，。！？、：；」”）]/u.test(next.r.text)?next.r.w:0
+    if(x>0&&x+space+r.w+mark>width+.05){row++;x=0}
+    if(x)x+=space
+    r.x=x+r.w/2;r.y=row*step
+    x+=r.w;w=Math.max(x,w)
+  }
+  const lead=base.glyphs[0],preferred=lead?lead.x-lead.w/2:(W-w)/2
+  const left=clamp(preferred,6,W-w-6),top=H*(W<711?.465:.48)-row*step/2
+  for(const g of glyphs){
+    if(!g.runs.length)continue
+    const start=g.runs[0],end=g.runs.at(-1)!
+    const a=Math.min(...g.runs.map(r=>r.x-r.w/2)),b=Math.max(...g.runs.map(r=>r.x+r.w/2))
+    const mid=(a+b)/2,center=(start.y+end.y)/2
+    g.x=mid+left;g.y=top+center;g.w=b-a;g.h=end.y-start.y+size*1.055
+    const lines=new Map<number,[number,number]>()
+    for(const r of g.runs){
+      lines.set(r.y,[lines.get(r.y)?.[0]??r.start,r.end])
+      r.x-=mid;r.y-=center
+    }
+    g.lines=[...lines.values()].map(([a,b])=>g.text.slice(a,b))
+  }
+  return {glyphs}
+}
+export function pressureScore(c:Ctx,nodes:Placed[],W:number,H:number,focus:number[]){
   const base=flat(c,nodes,W,H)
-  if(pressure<=0)return base
   const chosen=columns(nodes).map(col=>col[focus[col[0].slot]??0]??col[0])
-  const single=chosen.map(n=>({...n,index:n.slot<0?-1:0,text:expression(nodes,n),gaps:undefined,within:undefined,
-    join:n.slot<0?n.join:group(nodes,n.slot)[0]?.join??n.join}))
-  const end=flat(c,arrange(c,single,W,H),W,H)
-  for(const [i,g] of end.glyphs.entries()){
-    g.slot=chosen[i].slot;g.index=chosen[i].index
-  }
-  const dx=base.glyphs[0]&&end.glyphs[0]?(base.glyphs[0].x-base.glyphs[0].w/2)-(end.glyphs[0].x-end.glyphs[0].w/2):0
-  if(end.glyphs.every(g=>g.x+dx-g.w/2>5&&g.x+dx+g.w/2<W-5))for(const g of end.glyphs)g.x+=dx
-  if(pressure>=1)return end
-  const combined=morph(base,end,ease(pressure))
-  // The unused readings slide under the selected baseline through an aperture,
-  // retaining the same left edge, size and ink weight throughout the movement.
-  combined.glyphs=combined.glyphs.filter(g=>!g.id.startsWith('out/'))
-  for(const a of base.glyphs){
-    if(a.slot<0||chosen.some(n=>n.id===a.id))continue
-    const b=end.glyphs.find(g=>g.slot===a.slot)
-    if(!b)continue
-    const q=ease(pressure)
-    const x=a.x+q*(b.x-b.w/2-a.x+a.w/2),y=a.y+q*(b.y-a.y)
-    const reveal=1-ease((pressure-.35)/.54)
-    if(reveal>0)combined.glyphs.unshift({...a,x,y,reveal})
-  }
-  return combined
+  const end=readingPage(c,nodes,chosen,W,H,base)
+  const scrub=motion(base,end,true)
+  return scrub
+}
+export function layered(c:Ctx,nodes:Placed[],W:number,H:number,focus:number[],pressure:number):Layout{
+  return pressureScore(c,nodes,W,H,focus)(pressure)
 }

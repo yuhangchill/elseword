@@ -1,7 +1,7 @@
 import type {XY,Vec} from './logic.ts'
 import {clamp,lerp,dot as cosine,equal,unit} from './logic.ts'
 import type {Placed} from './plane.ts'
-import {flat,group} from './plane.ts'
+import {flat} from './plane.ts'
 import {color,pointSize,glyph,mono,matrix,drawGlyph} from './ink.ts'
 import type {Ctx,Glyph,Layout} from './ink.ts'
 
@@ -36,8 +36,8 @@ export function influences(points:XY[],p:XY,center:XY){
 // A sentence winds around a shallow cylinder along its reading axis. Depth and
 // height rotate together, but advances are measured on the unrolled page. Near
 // a joint the displacement converges to zero so the letters carry the contour.
-export function scene(c:Ctx,nodes:Placed[],W:number,H:number,cam:Camera,slot:number,focus:number,explore:number,base=flat(c,nodes,W,H)){
-  const active=group(nodes,slot)
+export function scene(c:Ctx,nodes:Placed[],W:number,H:number,cam:Camera,slot:number,focus:number,explore:number,base=flat(c,nodes,W,H),spread=1){
+  const active=base.glyphs.filter(g=>g.slot===slot)
   const fs=pointSize(W,H)
   const chosen=base.glyphs.filter(g=>g.slot===slot)
   const centerX=chosen.length?(Math.min(...chosen.map(g=>g.x-g.w/2))+Math.max(...chosen.map(g=>g.x+g.w/2)))/2:W/2
@@ -63,7 +63,7 @@ export function scene(c:Ctx,nodes:Placed[],W:number,H:number,cam:Camera,slot:num
     return {y,z}
   }
   const pivot=curve(midX)
-  const radius=clamp(Math.min(.255,H*.33/W),.062,.255)
+  const radius=clamp(Math.min(.255,H*.33/W),.062,.255)*spread
   for(const g of base.glyphs){
     if(focus&&g.slot!==slot)continue
     const family=parents.get(g.slot)
@@ -80,13 +80,13 @@ export function scene(c:Ctx,nodes:Placed[],W:number,H:number,cam:Camera,slot:num
       // so picking, inverse-distance weights and the projected centre agree.
       const count=active.length
       const phase=2*Math.PI*g.index/Math.max(2,count)+cam.yaw
-      const height=Math.min(H*.53,Math.max(fs*6.7,(count-1)*fs*5))
+      const height=Math.min(H*.53,Math.max(fs*5.1,(count-1)*fs*3.45,Math.max(fs*6.7,(count-1)*fs*5)*spread))
       const span=H>W?.74:1
       k=Math.min(cam.zoom*(1+.05*Math.cos(phase)),W*.68/g.w,H*.46/Math.max(1,count)/g.h)
       const travel=Math.max(0,Math.min(radius*W*span,(W-g.w*k)*.5-14))
       const depth=radius*Math.sin(phase)*Math.cos(cam.pitch*.58)
       cx=W*.5+travel*Math.cos(phase)*Math.min(cam.zoom,1.28)
-      cy=H*.48+level*height/Math.max(1,count-1)+Math.sin(cam.pitch)*Math.cos(phase)*H*.032
+      cy=H*.48+level*height/Math.max(1,count-1)+Math.sin(cam.pitch)*Math.cos(phase)*H*.024*spread
       cx=clamp(cx,g.w*k/2+9,W-g.w*k/2-9)
       const xy=(2.25-depth)/(2.25*cam.zoom)
       const a=(cx/W-.5)*xy,b=(cy-H*.49)/W*xy
@@ -182,26 +182,26 @@ function overlaps(g:Glyph,b:Glyph,margin:number){
   return Math.abs(g.x-b.x)<(g.w+b.w)/2+margin&&Math.abs(g.y-b.y)<(g.h+b.h)/2+margin*.79
 }
 export function lexemes(c:Ctx,cloud:Projection[],list:Neighbor[],anchors:XYZ[],cam:Camera,W:number,H:number,t:number,
-  avoid:Glyph[],intensity:number,steady=false){
+  avoid:Glyph[],intensity:number,steady=false,spread=1){
   if(intensity<.001||!anchors.length)return []
   const occupied=avoid.slice(),out:Glyph[]=[]
   const scores=new Map(list.slice(0,60).map(({word,score},i)=>[word,{score,i}]))
   const compact=H>W,fs=pointSize(W,H)
   const show=compact?14:24
+  const marginX=W*(1-spread)*.38,marginY=H*(1-spread)*.29
   for(const [i,item] of cloud.entries()){
     const score=scores.get(item.word)
     if(!score||score.i>show+9||score.i===0||item.weights.length!==anchors.length)continue
     const a=weighted(anchors,item.weights)
     const axes=item.axes
-    const q=project({x:a.x+(axes[1]*1.06+axes[0]*.35),y:a.y+(axes[2]*1.04+axes[0]*.32)*H/W,z:a.z+axes[0]*.53},cam,W,H)
-    if(q.x<12||q.x>W-12||q.y<H*.099||q.y>H*.855)continue
+    const q=project({x:a.x+(axes[1]*1.06+axes[0]*.35)*spread,y:a.y+(axes[2]*1.04+axes[0]*.32)*H/W*spread,z:a.z+axes[0]*.53*spread},cam,W,H)
+    if(q.x<12+marginX||q.x>W-12-marginX||q.y<H*.099+marginY||q.y>H*.855-marginY)continue
     const ratio=clamp(q.k*(1+.75*q.z),.65,1.42)
     const size=clamp(fs*.72*ratio,compact?12:13,fs*.95)
     const g=glyph(c,item.word,q.x,q.y,size,'near-'+i,-2,i,W*.3)
     if(g.x<g.w/2+10||g.x>W-g.w/2-10||occupied.some(b=>overlaps(g,b,compact?10:18)))continue
-    const pulse=1
     const depth=clamp(.66+q.z*.86,.42,.94)
-    g.alpha=intensity*depth*pulse*(score.i<5?1:.73)
+    g.alpha=intensity*depth*(score.i<5?1:.73)
     out.push(g);occupied.push(g)
     if(out.length>=show)break
   }

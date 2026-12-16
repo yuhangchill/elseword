@@ -2,7 +2,7 @@ import {clamp} from './logic.ts'
 import type {XY} from './logic.ts'
 import {face,measure,leading,han,pointSize,hitWord} from './ink.ts'
 import type {Ctx,Glyph} from './ink.ts'
-import {flat,groupCount,group,normalize,uniqueId,arrange,typeset,columns,terminal,expression} from './plane.ts'
+import {flat,groupCount,group,normalize,addAt,uniqueId,arrange,typeset,columns,terminal,route,copy} from './plane.ts'
 import type {Placed} from './plane.ts'
 
 export type Span={id:string,start:number,end:number}
@@ -30,7 +30,20 @@ export function anchorFor(c:Ctx,nodes:Placed[],W:number,H:number,range:Span){
   }
   return {x,y:row,originY:y,w:r.w}
 }
-function split(c:Ctx,nodes:Placed[],W:number,H:number,range:Span,word:string,p:XY,attached:boolean){
+// Placement is specified by the first character, never by the midpoint
+// of the growing string. Leave at least a short word near the right edge.
+export function writeAt(c:Ctx,nodes:Placed[],W:number,H:number,p:XY,text:string,independent=false){
+  const fs=pointSize(W,H),right=W-10
+  const x=clamp(p.x,6,right-Math.min(9*fs,W*.35))
+  const n=addAt(nodes,text,{x,y:p.y},W,H,independent)
+  n.manual=true;n.live=true;n.roman=true;n.span=Math.min(.91,(right-x)/W)
+  const g=typeset(c,n,W,H)
+  n.x=(x+g.w/2)/W
+  n.y=clamp(p.y+fs*leading*(g.lines.length-1)/2,g.h/2+6,Math.max(g.h/2+6,H-g.h/2-6))/H
+  n.y=clamp(n.y)
+  return n
+}
+function split(c:Ctx,nodes:Placed[],W:number,H:number,range:Span,word:string,p:XY,attached:boolean,pick?:number,reserve=true){
   const i=nodes.findIndex(g=>g.id===range.id),n=nodes[i]
   if(!n||!word)return
   const t=n.text,selected=t.slice(range.start,range.end).trim()
@@ -38,16 +51,32 @@ function split(c:Ctx,nodes:Placed[],W:number,H:number,range:Span,word:string,p:X
   const start=t.indexOf(selected,range.start),end=start+selected.length
   const box=flat(c,[n],W,H).glyphs[0],fs=pointSize(W,H)
   const run=box.runs.find(r=>r.start===start)
-  const source=face(fs,n.slot>=0&&!han(t))
+  const source=face(fs,!n.roman&&n.slot>=0&&!han(t))
   const x0=run?box.x+run.x-run.w/2:box.x-box.w/2+measure(c,t.slice(0,start),source)
   const y0=box.y+(run?.y??0)
-  const fm=face(fs,!han(selected))
+  const fm=face(fs,!n.roman&&!han(selected))
   const mainWidth=measure(c,selected,fm),newWidth=measure(c,word,face(fs,!han(word)))
   const left=attached?x0:p.x-newWidth/2
-  const nextWidth=Math.max(0,newWidth-mainWidth)
-  const inGroup=n.slot>=0&&group(nodes,n.slot).length>1
+  // Past about one short phrase, a wider gap makes the original path look
+  // broken. Let the new reading continue on its own baseline instead.
+  const allowance=fs*5.5
+  const nextWidth=Math.min(allowance,Math.max(0,newWidth-mainWidth))
+  const inside=attached&&box.lines.length>1
+  const inGroup=inside||n.slot>=0&&group(nodes,n.slot).length>1
+  const minLane=Math.min(W*.6,Math.max(6*fs,Math.min(newWidth,13*fs)))
+  const available=W-Math.max(10,fs*1.35)
+  const startAt=attached&&left+newWidth>available?Math.min(left,available-minLane):left
+  const maxWidth=attached?Math.min(fs*42,W*.91,available-startAt):W*.91
+  const beforeLayout=attached?flat(c,nodes,W,H).glyphs:[]
   let alternate:Placed
-  let reflow=box.lines.length>1||left+newWidth>W-8
+  let reflow=false
+  const anchorChild=(child:Placed)=>{
+    if(!attached)return
+    child.span=maxWidth/W;child.live=true
+    const g=typeset(c,child,W,H)
+    child.x=(startAt+g.w/2)/W
+    child.y=(p.y+fs*leading*(g.lines.length-1)/2)/H
+  }
   // Carry a displacement through touching columns on the same reading. Empty
   // space absorbs it. A full stop travels with the final word, even on a
   // lower baseline. Independent drops and the next line stay put.
@@ -72,31 +101,48 @@ function split(c:Ctx,nodes:Placed[],W:number,H:number,range:Span,word:string,p:X
     }
   }
   if(inGroup){
-    // A word inside an existing reading is local to that reading. Store its
-    // range so export can recover the complete alternative without redrawing it.
-    const ancestor=n.within?nodes.find(a=>a.id===n.parent):n
-    if(!ancestor)return
-    const span=n.within??[start,end]
-    const value=n.within?t.slice(0,start)+word+t.slice(end):word
-    const reading=ancestor.text.slice(0,span[0])+value+ancestor.text.slice(span[1])
-    if(group(nodes,n.slot).some(a=>expression(nodes,a)===reading))return
-    const parent=typeset(c,ancestor,W,H)
-    const anchor=parent.runs.find(r=>r.start===span[0])
-    const existing=(ancestor.gaps??[]).find(([at])=>at===span[1])?.[1]??0
-    const baseWidth=measure(c,ancestor.text.slice(...span),face(fs,!han(ancestor.text)))
-    const actual=measure(c,value,face(fs,!han(value)))
-    const dx=Math.max(0,actual-baseWidth-existing*fs)
-    const from=anchor?parent.x+anchor.x-anchor.w/2:left
-    alternate={id:uniqueId(nodes),slot:n.slot,index:group(nodes,n.slot).length,text:value,
-      parent:ancestor.id,within:span,x:(from+actual/2)/W,y:p.y/H,join:ancestor.join}
-    if(span[1]<ancestor.text.length&&dx>0){
-      ancestor.gaps=[...(ancestor.gaps??[]).filter(([at])=>at!==span[1]),[span[1],existing+dx/fs]]
-      ancestor.x+=dx/(2*W)
-      if(parent.x+parent.w/2+dx>W-8)reflow=true
-      pushTail(parent.x+parent.w/2+dx,dx)
-    }else if(span[0]===0&&span[1]===ancestor.text.length){
-      const follow=nodes.find(a=>a.slot<0&&a.parent===ancestor.id)
-      if(follow)pushTail(from+actual,dx)
+    // A local child owns exactly the text typed at the selected occurrence.
+    // Its context is a path of stable ids, never a flattened string.
+    const fresh=n.slot<0
+    const family=fresh?[n]:group(nodes,n.slot)
+    if(family.some(a=>a.parent===n.id&&a.within?.[0]===start&&a.within?.[1]===end&&a.text===word))return
+    if(start===0&&end===t.length&&family.some(a=>!a.within&&a.text===word))return
+    if(fresh){n.slot=groupCount(nodes);n.index=0;n.roman=true}
+    const span:[number,number]=[start,end]
+    const previous=family[pick??family.length-1]
+    const context=previous&&route(nodes,previous)
+    const carry=context?.root.id===route(nodes,n).root.id?context.applied.map(p=>p.id):[]
+    alternate={id:uniqueId(nodes),slot:n.slot,index:family.length,text:word,
+      parent:n.id,within:span,along:carry,x:(left+newWidth/2)/W,y:p.y/H,join:n.join}
+    anchorChild(alternate)
+    const existing=(n.gaps??[]).find(([at])=>at===end)?.[1]??0
+    const desired=Math.max(0,Math.min(allowance,newWidth-(run?.w??mainWidth))-existing*fs)
+    const room=Math.max(0,available-box.x-box.w/2)
+    const dx=reserve?Math.min(desired,room):0
+    if(end<t.length&&dx>.01){
+      n.gaps=[...(n.gaps??[]).filter(([at])=>at!==end),[end,existing+dx/fs]]
+      const updated=typeset(c,n,W,H)
+      n.x+=(updated.w-box.w)/(2*W)
+      // Move a dependent reading only if its own anchor moved.
+      const visited=new Set<string>()
+      const moveChildren=(parent:Placed,by:number)=>{
+        if(visited.has(parent.id))return
+        visited.add(parent.id)
+        for(const a of nodes)if(a.parent===parent.id&&a.within&&!a.manual){
+          if(parent===n&&(a.within[0]<end||box.runs.find(r=>r.start===a.within![0])?.y!==run?.y))continue
+          a.x+=by/W
+          if(a.x*W+typeset(c,a,W,H).w/2>available)reflow=true
+          moveChildren(a,by)
+        }
+      }
+      const follower=box.runs.findIndex(r=>r.y===run?.y&&r.start>=end)
+      const distance=follower<0?0:updated.runs[follower].x-box.runs[follower].x+(updated.w-box.w)/2
+      if(distance>.01){
+        moveChildren(n,distance)
+        if(!inside)pushTail(box.x+box.w/2+distance,distance)
+      }
+    }else if(start===0&&end===t.length&&nodes.some(a=>a.slot<0&&a.parent===n.id)){
+      pushTail(left+Math.min(mainWidth+allowance,newWidth),dx)
     }
     const last=nodes.findLastIndex(k=>k.slot===n.slot)
     nodes.splice(last+1,0,alternate)
@@ -109,17 +155,18 @@ function split(c:Ctx,nodes:Placed[],W:number,H:number,range:Span,word:string,p:X
       const width=measure(c,before,face(fs))
       parts.push({id:uniqueId(nodes,'lead'),slot:-1,index:-1,text:before,x:(box.x-box.w/2+width/2)/W,y:n.y,join:n.join})
     }
-    const main:Placed={id:n.id,text:selected,slot,index:0,x:(x0+mainWidth/2)/W,y:y0/H,
+    const main:Placed={id:n.id,text:selected,slot,roman:n.roman,index:0,x:(x0+mainWidth/2)/W,y:y0/H,
       join:before?prefix.slice(before.length):n.join}
-    alternate={...main,id:uniqueId(nodes),index:1,text:word,x:attached?(x0+newWidth/2)/W:p.x/W,y:p.y/H,parent:n.id}
+    alternate={...main,id:uniqueId(nodes),index:1,text:word,roman:false,x:attached?(x0+newWidth/2)/W:p.x/W,y:p.y/H,parent:n.id}
+    anchorChild(alternate)
     parts.push(main,alternate)
     if(after){
       const join=tail.slice(0,tail.length-after.length)
       const tailW=measure(c,after,face(fs))
-      const dx=attached?nextWidth:0
+      const dx=attached&&reserve?Math.min(nextWidth,Math.max(0,available-x0-mainWidth-measure(c,join,source)-tailW)):0
       const tailX=x0+mainWidth+measure(c,join,source)+dx
       parts.push({id:uniqueId(nodes,'tail'),slot:-1,index:-1,parent:n.id,text:after,x:(tailX+tailW/2)/W,y:y0/H,join})
-      if(tailX+tailW>W-8)reflow=true
+      if(tailX+tailW>W-4)reflow=true
       // Displace only text that continues on this baseline. A final 'not'
       // without a following word in its span cannot push an unrelated 'why'.
       pushTail(tailX+tailW,dx)
@@ -131,7 +178,8 @@ function split(c:Ctx,nodes:Placed[],W:number,H:number,range:Span,word:string,p:X
     const all=flat(c,nodes,W,H).glyphs
     const alt=all.find(g=>g.id===alternate.id)!
     const dir=p.y>y0?1:-1
-    const overlap=(a:Glyph,b:Glyph)=>Math.abs(a.x-b.x)<(a.w+b.w)/2-.1&&Math.abs(a.y-b.y)<(a.h+b.h)/2-.1
+    const overlap=(a:Glyph,b:Glyph)=>Math.abs(a.x-b.x)<(a.w+b.w)/2-.1&&Math.abs(a.y-b.y)<(a.h+b.h)/2-.1&&
+      a.runs.some(r=>b.runs.some(s=>Math.abs(a.x+r.x-b.x-s.x)<(r.w+s.w)/2-.1&&Math.abs(a.y+r.y-b.y-s.y)<fs*1.04))
     const others=all.filter(g=>g!==alt)
     for(let i=0;i<others.length+2;i++){
       const touched=others.find(g=>overlap(g,alt))
@@ -139,7 +187,12 @@ function split(c:Ctx,nodes:Placed[],W:number,H:number,range:Span,word:string,p:X
       alt.y=touched.y+dir*((touched.h+alt.h)/2+fs*(leading-1.055))
     }
     alternate.y=alt.y/H
-    if(alt.y<fs*2||alt.y>H*.83||others.some((a,i)=>others.slice(i+1).some(b=>overlap(a,b))))reflow=true
+    if(alt.y-alt.h/2<fs*2||alt.y+alt.h/2>H*.84||others.some((a,i)=>others.slice(i+1).some(b=>{
+      if(!overlap(a,b))return false
+      const oldA=beforeLayout.find(g=>g.id===a.id),oldB=beforeLayout.find(g=>g.id===b.id)
+      return !oldA||!oldB||!overlap(oldA,oldB)
+    })))reflow=true
+    if(reflow&&reserve)return null
     if(reflow){
       const arranged=arrange(c,nodes,W,H)
       const anchor=arranged.find(a=>a.id===n.id)!
@@ -158,10 +211,20 @@ function split(c:Ctx,nodes:Placed[],W:number,H:number,range:Span,word:string,p:X
   }
   return alternate
 }
-export function attachWord(c:Ctx,nodes:Placed[],W:number,H:number,range:Span,word:string){
+export function attachWord(c:Ctx,nodes:Placed[],W:number,H:number,range:Span,word:string,selection?:number[]){
   const at=anchorFor(c,nodes,W,H,range)
   if(!at)return
-  return split(c,nodes,W,H,range,word,at,true)
+  const prior=selection?.[nodes.find(n=>n.id===range.id)?.slot??-1]
+  // Treat the proposed shift as a transaction. If it would disturb an
+  // unrelated line, use the closest free baseline without moving the text.
+  for(const reserve of [true,false]){
+    const draft=copy(nodes)
+    const alt=split(c,draft,W,H,range,word,at,true,prior,reserve)
+    if(alt===null)continue
+    if(!alt)return
+    nodes.splice(0,nodes.length,...draft)
+    return alt
+  }
 }
 export function splitNode(c:Ctx,nodes:Placed[],W:number,H:number,range:Span,word:string,p:XY){
   return split(c,nodes,W,H,range,word,p,false)
