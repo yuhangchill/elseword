@@ -56,8 +56,13 @@ export function scene(c:Ctx,nodes:Placed[],W:number,H:number,cam:Camera,slot:num
   const labels=layout.glyphs.map((g,i)=>{
     const p=project(transform(xyz[i]),cam,W,H)
     const k=clamp(p.k*(1+p.z*.61),.54,1.98)
-    const item=glyph(c,g.text,p.x,p.y,g.size*k,g.id,g.slot,g.index,W*.7)
-    item.alpha=clamp(.94+p.z*.79,.48,1)*(g.slot!==slot?1-focus*.84:1)
+    const limit=clamp((nodes[i].span??.78)*k,.11,.79)*W
+    const item=glyph(c,g.text,p.x,p.y,g.size*k,g.id,g.slot,g.index,limit)
+    if(cam.zoom<=1.09){
+      item.x=clamp(item.x,item.w/2+13,W-item.w/2-13)
+      item.y=clamp(item.y,H*.103+item.h/2,H*.84-item.h/2)
+    }
+    item.alpha=clamp(.94+p.z*.79,.48,1)*(g.slot!==slot?1-focus*(.84+explore*.16):1)
     return {...item,z:p.z}
   }).sort((a,b)=>a.z-b.z)
   // Keep close projections legible while the 3D anchors themselves remain fixed.
@@ -76,6 +81,15 @@ export function scene(c:Ctx,nodes:Placed[],W:number,H:number,cam:Camera,slot:num
         a.x+=shiftX;b.x-=shiftX
       }else{
         a.y+=overlapH*s;b.y-=overlapH*s
+      }
+    }
+  }
+  if(explore>.2){
+    const m=project(transform(center),cam,W,H)
+    for(const g of labels.filter(g=>g.slot===slot)){
+      if(Math.abs(m.x-g.x)<g.w/2+17&&Math.abs(m.y-(g.y+10))<g.h/2+26){
+        const dy=m.y<g.y+10?m.y+g.h/2+17:m.y-g.h/2-33
+        g.y=lerp(g.y,dy,explore)
       }
     }
   }
@@ -234,10 +248,23 @@ export function mixLabel(c:Ctx,p:XY,list:Neighbor[],vec:Vec|undefined,W:number,H
   const fs=pointSize(W,H)
   const g=glyph(c,list[0].word,p.x,p.y,fs,'suggested',-2,-2,W*.49)
   const w=Math.max(154,g.w+16)
-  const choices=[[0,-52],[0,31],[w*.54+12,-8],[-w*.54-12,-8],[0,77],[0,-110]]
+  const h=g.h+46
+  const occupied=avoid.filter(b=>b.alpha>.18).map(b=>({...b,w:Math.max(b.w,37),h:b.h+23,y:b.y+9}))
+  const choices=[[0,-h/2-13],[0,h/2+13],[w/2+17,0],[-w/2-17,0]]
+  for(let i=1;i<=18;i++){
+    const r=i*Math.min(W,H)/24
+    for(let a=0;a<16;a++)choices.push([Math.cos(a*Math.PI/8)*r,Math.sin(a*Math.PI/8)*r])
+  }
+  let best=Infinity
   for(const [dx,dy] of choices){
-    g.x=clamp(p.x+dx,w/2+7,W-w/2-7);g.y=clamp(p.y+dy,63,H-113)
-    if(avoid.every(b=>!overlaps({...g,w,h:g.h+45,y:g.y+17},{...b,y:b.y+10,h:b.h+20},6)))break
+    const x=clamp(p.x+dx,w/2+8,W-w/2-8)
+    const y=clamp(p.y+dy,H*.097+h/2,H*(W<711?.795:.853)-h/2)
+    const box={...g,x,y,w,h}
+    if(Math.abs(x-p.x)<w/2+11&&Math.abs(y-p.y)<h/2+11)continue
+    const distance=Math.hypot(x-p.x,y-p.y)
+    if(distance>best)continue
+    const cost=distance+occupied.filter(b=>overlaps(box,b,11)).length*H
+    if(cost<best){best=cost;g.x=x;g.y=y-18}
   }
   return g
 }

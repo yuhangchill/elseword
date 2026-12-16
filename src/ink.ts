@@ -4,7 +4,7 @@ import {tokenize} from './model.ts'
 export type Ctx=CanvasRenderingContext2D
 export type Glyph=XY & {
   id:string, text:string, w:number, h:number, size:number, alpha:number, italic:boolean,
-  slot:number, index:number, lines:string[], blur?:number, color?:string
+  slot:number, index:number, lines:string[], blur?:number, reveal?:number
 }
 export type Layout={glyphs:Glyph[]}
 export const pointSize=(W:number,H:number)=>clamp(Math.min(W*.01475,H*.027),16,29)
@@ -25,9 +25,19 @@ export function measure(c:Ctx,t:string,font:string){
   c.font=font
   return c.measureText(t).width
 }
-export function label(c:Ctx,s:string,x:number,y:number,size:number,alpha=1,italic=false){
+export function label(c:Ctx,s:string,x:number,y:number,size:number,alpha=1,italic=false,progress=1){
   c.font=face(size,italic&&!han(s));c.textAlign='center';c.textBaseline='alphabetic'
-  c.fillStyle=color(alpha);c.fillText(s,x,y+size*(han(s)?.34:sans?.292:.306))
+  if(progress<=0)return
+  c.fillStyle=color(alpha)
+  if(progress<1){
+    const width=c.measureText(s).width
+    const softness=Math.min(size*2.8,Math.max(size,width*.27))
+    const u=x-width/2-softness+progress*(width+softness)
+    const ink=c.createLinearGradient(u,0,u+softness,0)
+    ink.addColorStop(0,color(alpha));ink.addColorStop(1,color(0))
+    c.fillStyle=ink
+  }
+  c.fillText(s,x,y+size*(han(s)?.34:sans?.292:.306))
 }
 export function dot(c:Ctx,x:number,y:number,r:number,a=1){
   c.beginPath();c.arc(x,y,Math.max(.01,r),0,2*PI);c.fillStyle=color(a);c.fill()
@@ -35,24 +45,53 @@ export function dot(c:Ctx,x:number,y:number,r:number,a=1){
 export function wrap(c:Ctx,t:string,max:number,font:string){
   c.font=font
   if(c.measureText(t).width<=max)return [t]
-  const out:string[]=[]
-  let line=''
-  for(const token of t.match(/[\u3400-\u9fff]\p{P}*|[^\s\u3400-\u9fff]+|\s+/gu)||[]){
-    if(line&&c.measureText(line+token).width>max){out.push(line.trim());line=''}
-    if(c.measureText(token).width>max){
-      for(const char of token){
-        if(line&&c.measureText(line+char).width>max){out.push(line);line=''}
-        line+=char
-      }
-    }else line+=(line?token:token.trimStart())
+  const words=t.match(/[\u3400-\u9fff][，。！？…、：；」）”]*|[^\s\u3400-\u9fff]+|\s+/gu)??[]
+  const parts:string[]=[]
+  for(const w of words){
+    if(c.measureText(w).width>max)parts.push(...w)
+    else parts.push(w)
   }
-  if(line.trim())out.push(line.trim())
-  return out.filter(Boolean)
+  const lines:string[]=[],widths=[0],ends=[0]
+  let current=''
+  for(const p of parts){
+    ends.push(ends.at(-1)!+p.length)
+    widths.push(widths.at(-1)!+c.measureText(p).width)
+    if(current&&c.measureText(current+p).width>max){
+      lines.push(current.trim());current=''
+    }
+    current+=current?p:p.trimStart()
+  }
+  if(current.trim())lines.push(current.trim())
+  if(lines.length<=1||lines.length>7)return lines
+  const ideal=widths.at(-1)!/lines.length
+  if(ideal<1)return lines
+  const score:number[]=Array(parts.length+1).fill(Infinity),from=score.slice()
+  score[0]=0
+  for(let i=1;i<=parts.length;i++){
+    if(!parts[i-1].trim())continue
+    for(let j=i-1;j>=0;j--){
+      const size=widths[i]-widths[j+Number(!parts[j].trim())]
+      if(size>max+.01&&j<i-1)break
+      if(!Number.isFinite(score[j]))continue
+      const phrase=t.slice(ends[j],ends[i]).trim()
+      if(/^[，。！？：；、.,!?)]/.test(phrase)||/[「“(（]$/.test(phrase))continue
+      const penalty=i<parts.length&&/[，。？！：；、,.:;!?]$/.test(phrase)?0:.19
+      const cost=score[j]+1.42+((size-ideal)/ideal)**2+penalty
+      if(cost<score[i]){from[i]=j;score[i]=cost}
+    }
+  }
+  const result:string[]=[]
+  for(let i=parts.length;i>0;){
+    const j=from[i]
+    if(!Number.isFinite(j))return lines
+    result.unshift(t.slice(ends[j],ends[i]).trim());i=j
+  }
+  return result
 }
 export function glyph(c:Ctx,t:string,x:number,y:number,sz:number,id:string,slot=-1,index=-1,max=Infinity):Glyph{
   const italic=slot>=0&&!han(t)
   const font=face(sz,italic),lines=wrap(c,t,max,font)
-  return {text:t,id,slot,index,x,y,w:Math.max(...lines.map(l=>measure(c,l,font)),1),h:sz*lines.length*1.08,
+  return {text:t,id,slot,index,x,y,w:Math.max(...lines.map(l=>measure(c,l,font)),1),h:sz*(1.08+(lines.length-1)*1.42),
     alpha:1,size:sz,italic,lines}
 }
 export function lineLayout(c:Ctx,phrase:Phrase,line:string,W:number,H:number):Layout{
@@ -91,7 +130,7 @@ export function drawGlyph(c:Ctx,g:Glyph,strength=0,scale=1){
   c.translate(g.x,g.y)
   if(scale!==1)c.scale(scale,scale)
   if(g.blur&&g.blur>.12)c.filter=`blur(${g.blur.toFixed(2)}px)`
-  g.lines.forEach((l,i)=>label(c,l,0,(i-(g.lines.length-1)*.5)*g.size*1.08,g.size,opacity,g.italic))
+  g.lines.forEach((l,i)=>label(c,l,0,(i-(g.lines.length-1)*.5)*g.size*1.42,g.size,opacity,g.italic,clamp((g.reveal??1)*g.lines.length-i)))
   c.restore()
 }
 export function morph(from:Layout,to:Layout,t:number):Layout{
@@ -119,12 +158,16 @@ export function fingerprint(c:Ctx,v:Vec,x:number,y:number,w:number,h:number,alph
   }
 }
 export function hits(c:Ctx,g:Glyph){
-  if(g.slot>=0||tokenize(g.text).length<2)return [g]
-  const font=face(g.size,g.italic),base=g.x-g.w/2
-  let start=0
-  return tokenize(g.text).map((word,i)=>{
-    const offset=g.text.indexOf(word,start);start=offset+word.length
-    const a=measure(c,g.text.slice(0,offset),font),b=measure(c,g.text.slice(0,start),font)
-    return {...g,text:word,x:base+(a+b)/2,w:b-a,id:`${g.id}:${i}`}
+  if(g.slot===-2||tokenize(g.text).length<2)return [g]
+  const font=face(g.size,g.italic)
+  return g.lines.flatMap((line,j)=>{
+    const base=g.x-measure(c,line,font)/2
+    const y=g.y+(j-(g.lines.length-1)/2)*g.size*1.42
+    let start=0
+    return tokenize(line).map((word,i)=>{
+      const offset=line.indexOf(word,start);start=offset+word.length
+      const a=measure(c,line.slice(0,offset),font),b=measure(c,line.slice(0,start),font)
+      return {...g,text:word,lines:[word],y,x:base+(a+b)/2,w:b-a,h:g.size*1.08,id:`${g.id}:${j}:${i}`}
+    })
   })
 }

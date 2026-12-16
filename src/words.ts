@@ -1,6 +1,8 @@
+import {clauses} from './clauses.ts'
 import {extra,phrases} from './vocabulary.ts'
 // Candidate shelves are editorial. Scores and fingerprints use unglossed strings.
 export const shelves:Record<string,string[]>={
+  ...clauses,
   feeling:'nostalgia|yearning|saudade|homesickness|melancholy|Sehnsucht|affection|love|sorrow|tenderness|heartache|grief|warmth|longing|joy|regret|comfort|loneliness|desire|loss|absence|bittersweet|wistfulness|delight|remembrance|fondness|hiraeth|nostalgie|想念|惦念|思慕|乡愁|眷恋|惆怅|怀念|怀旧|依恋|相思|牵挂|思乡|寂寞|温暖|哀愁|郷愁|懐かしさ|añoranza|tristeza|carinho|Heimweh|nostalgia de casa|reminiscence|motivation|nostalgic|calm|sadness|bliss|familiarity'.split('|'),
   quiet:'安静|沉默|寂寞|平静|孤独|宁静|幽静|寂静|沉静|寂寥|寥落|清寂|落寞|安宁|静谧|安谧|空旷|空荡|空寂|萧瑟|清冷|冷清|肃静|寂然|清幽|恬静|阒寂|quiet|silence|emptiness|solitude|stillness|serenity|hush|Stille|静けさ|静寂|tranquillité|deserted|peaceful|lonely|alone'.split('|'),
   spring:'来|临|返|归|至|抵达|经过|吹过|掠过|穿过|路过|进入|侵入|吹入|渗入|融入|盈|遍|溢|充满|铺满|洒满|漫过|涨|染|染绿|新绿|青|碧|翠|碧绿|生长|萌发|发芽|发青|春意|苏醒|吹拂|唤醒|拂|润|暖|青翠|verdant|green|overflows|arrives|enters|passes|fills|verdir|verdure|緑|青々'.split('|'),

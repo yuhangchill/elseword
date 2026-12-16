@@ -1,4 +1,5 @@
 import './style.css'
+import {isProse,suggestRepair} from './revision.ts'
 import {gsap} from 'gsap'
 import {pieces} from './pieces.ts'
 import type {Piece} from './pieces.ts'
@@ -19,7 +20,7 @@ const sheet=el<HTMLDialogElement>('#sheet')
 const findPiece=(hash:string)=>{
   if(hash==='draft'){
     const v=versions().at(0)
-    if(v)try{if(!v.board)parsePhrase(v.script);return personal(v.script,v.line,v.board)}catch{}
+    if(v)try{if(!v.board&&!isProse(v.script))parsePhrase(v.script);return personal(v.script,v.line,v.board)}catch{}
   }
   return pieces.find(p=>p.id===hash)??pieces[0]
 }
@@ -76,14 +77,14 @@ el('#collection').onclick=()=>{
 }
 function about(){
   open(`<div class="micro">ELSEWORD &nbsp; / &nbsp; 叠言</div>
-  <h2>${t('One place, several words.','一句话里，一个位置，几个词。')}</h2>
-  <p>${t('You pause, try a word, try another. Sometimes you mean both. Elseword puts them in the same place in a sentence.','你停了一下，说出一个词，又换了一个。有时两个词都算数。叠言让它们在一句话的同一处停留。')}</p>
+  <h2>${t('Where does a sentence branch?','一句话说到哪儿，会分叉？')}</h2>
+  <p>${t('Sometimes a thought becomes clearer as you say it. Keep the beginning, try a different verb, qualify a claim, or finish the sentence another way.','说到一半，你大概知道自己想说什么了。也许只要换个动词，加一句限定。也许，连后半句是谁在做这件事都变了。把前面已经说好的部分留住，从这里分叉。')}</p>
   <h3>2D</h3>
-  <p>${t('Click anywhere and type. Enter sets the word down. Drag to place it. Double-click to edit, or erase the text and press Enter to remove it. Each new word joins its nearest group. Shift-click starts another. Use Arrange to try an alignment and switch it off to recover your layout.','点空白处输入，回车落字。拖到哪里，就留在哪里。双击改字，删空再回车可以移除。新词自动加入最近的一组，按住 Shift 点空白处可另起一组。点「排齐」试排，再关掉就能恢复手摆的位置。')}</p>
-  <p>${t('Use Text to paste speech or start with a sentence. Line restores the original. Layer presses readings together. Select a word in 2D to bring it to the front.','「文本」可以粘贴口述或整句。「原句」保留原话。「叠写」把几种说法压在一起。在二维点选一个词，压合时它就会落在最上面。')}</p>
+  <p>${t('Click anywhere and type. Enter sets the word down. Drag to place it. Double-click to edit. Select part of a sentence and choose Branch here to write a second reading. To remove a word, erase the text and press Enter. Each new word joins its nearest group. Shift-click starts another. Use Arrange to try an alignment and switch it off to recover your layout.','点空白处输入，回车落字。拖到哪里，就留在哪里。双击改字。选中句子中的一段，点「在此分叉」就能接着写另一种说法。删空再回车可移除。新词自动加入最近的一组，按住 Shift 点空白处可另起一组。点「排齐」试排，再关掉就能恢复手摆的位置。')}</p>
+  <p>${t('Paste a transcript into Text. If an opening repeats, or you see a cue such as “or rather”, inspect the proposed split and edit the brackets. Line shows the original. Click a phrase in 2D to place it on top in Layer.','在「文本」里粘贴口述。遇到「更准确地说」一类的提示，可以点「试拆改口」。连续几次相同的起句可以「试拆并列」。检查方括号的位置，按自己的意思修订。「原句」能回看原话。在二维点选一种说法，再打开「叠写」，把它压到最上面。')}</p>
   <h3>3D</h3>
   <p>${t('Drag the space to turn it. Click a fork or one of its words, then choose Nearby words. Move the cross to change the mix. Click a suggestion to keep it in your draft. Esc steps back.','拖动空间旋转，点叉点或分支上的词，再打开「附近的词」。拖动十字可以改变各个词的权重。点中一个候选词，可以将它带回草稿。Esc 逐层返回。')}</p>
-  <p>${t('Hold still on a word to see its 384 dimensions. MiniLM vectors are centered on the vocabulary mean, normalized, blended by weight, then normalized again. The closest words in a small vocabulary are ranked by cosine similarity. The layout combines your placement with three directions of variation among nearby vectors. Context and taste are yours.','悬停查看一个词的 384 维向量。先减去词表均值并归一化，再将 MiniLM 向量按权重相加、归一化。候选按小词表内的余弦相似度排序。空间位置结合你的落字位置和近邻向量的三个变化方向。语境是否合适，留给你来读。')}</p>
+  <p>${t('Hover over a word to see its vector. Click to pin the entire phrase. MiniLM vectors are centered on the vocabulary mean, normalized, blended by weight, then normalized again. The closest words in a small vocabulary are ranked by cosine similarity. The layout combines your placement with three directions of variation among nearby vectors. Context and taste are yours.','悬停查看一个词的 384 维向量，点一下看整段分句。先减去词表均值并归一化，再将 MiniLM 向量按权重相加、归一化。候选按小词表内的余弦相似度排序。空间位置结合你的落字位置和近邻向量的三个变化方向。语境是否合适，留给你来读。')}</p>
   <p>${t('Examples run here. New words can use an optional model download. Your text stays in this browser. F changes the typeface, W starts a new page, 1–4 switch views, and ⌘/Ctrl Z undoes an edit. Click a credit for the source.','示例可直接在本机运行。词表外的新词可按需下载模型计算。文字留在浏览器里。F 切换字体，W 新写，1–4 换视图，⌘ 或 Ctrl 配合 Z 撤销编辑。点左下角署名可查看出处。')}</p>
   <div class="sources"><a href="https://github.com/yuhangchill/elseword" target="_blank" rel="noreferrer">${t('Project & reading list','项目及参考文献')} ${icon('up')}</a></div>`)
 }
@@ -106,7 +107,7 @@ function fresh(){
 el('#write').onclick=fresh
 el('#save').onclick=()=>exportSheet(s,t,open)
 el('#watch').onclick=()=>{
-  open(`<video playsinline controls preload="metadata" aria-label="Elseword" src="./elseword.mp4"></video>`,'film')
+  open(`<video playsinline controls preload="metadata" aria-label="Elseword" src="./elseword.mp4?v=0.2.0"></video>`,'film')
   const video=el<HTMLVideoElement>('video')
   video.addEventListener('error',()=>{el('#sheetContent').innerHTML=`<p style="padding:60px">${t('The film is also available on the','影片也可以从这里观看')} <a href="https://github.com/yuhangchill/elseword/releases/latest" target="_blank" rel="noreferrer">GitHub Release</a>.</p>`})
   void video.play().catch(()=>{})
@@ -131,6 +132,7 @@ document.addEventListener('fullscreenchange',()=>{
 function showMode(view:Mode){
   panel=false;near.hidden=true
   if(view==='spatial'&&s.mode==='mix'){s.back();return}
+  if(view==='branch'&&s.mode==='branch'){s.replay();return}
   if(view!==s.mode){vecInspect='';selection='';s.show(view)}
 }
 all('[data-view]').forEach(b=>b.onclick=()=>showMode(b.dataset.view as Mode))
@@ -140,7 +142,7 @@ el('#lang').onclick=()=>{
 function modelButton(){
   if(work==='running')return `<span>${t('Loading locally','正在本地载入')} <span id="loading">${progress}%</span></span>`
   if(!ready)return failed?`<button id="retry">${t('Retry vocabulary','重新载入词表')}</button>`:t('Loading vocabulary…','载入词表…')
-  return `<button id="enable">${work==='error'?t('Try model again','重试模型'):t('Enable new words · local model','启用新词 · 本地模型')} ${icon('up')}</button>`
+  return `<button id="enable">${work==='error'?t('Try model again','重试模型'):t('Local model','本地模型')} ${icon('up')}</button>`
 }
 function bindModel(){
   if(el('#retry'))el('#retry').onclick=()=>void load()
@@ -192,6 +194,7 @@ function update(){
   })
   el('#keys').setAttribute('aria-label',s.reading)
   near.hidden=s.mode!=='mix'||!panel
+  document.body.classList.toggle('draft',p.id==='draft')
   const byline=p.author&&p.author!=='Elseword'?p.author:t('Notes','说明')
   detail.innerHTML=`<button id="source">${byline} ${icon('info')}</button>`
   el('#source').onclick=note
@@ -199,11 +202,16 @@ function update(){
   if(s.mode==='branch'){
     const model=p.id==='draft'&&s.allWords.some(w=>!s.bank.has(w))?modelButton():''
     const type=t('Click to write','点空白处输入')
+    const proposal=p.id==='draft'&&s.nodes.length===1?suggestRepair(p.line):undefined
     action.innerHTML=`${model||(!touch&&!empty?'<span class="hint">'+type+'</span>':'')}
+      ${p.id!=='draft'?`<button id="replay">${icon('reset')}${t('Replay','重读')}</button>`:''}
       <button id="text">${t('Text','文本')}</button>
-      ${!empty?`<button id="group" aria-pressed="${s.newGroup}">${s.newGroup?t('Click to place','点按落字'):t('New group','另起一组')}</button>
-        <button id="arrange" aria-pressed="${s.auto}">${t('Arrange','排齐')}</button>`:''}
+      ${proposal?`<button id="tryRepair">${proposal.kind==='parallel'?t('Compare clauses','试拆并列'):t('Show revision','试拆改口')}</button>`:''}
+      ${!empty&&p.id==='draft'?`<button id="group" aria-pressed="${s.newGroup}">${s.newGroup?t('Click to place','点按落字'):t('New group','另起一组')}</button>`:''}
+      ${!empty?`<button id="arrange" aria-pressed="${s.auto}">${t('Arrange','排齐')}</button>`:''}
       ${s.canUndo?`<button id="undoPlace" aria-label="${t('Undo','撤销')}" title="${t('Undo','撤销')}">${icon('reset')}</button>`:''}`
+    if(el('#replay'))el('#replay').onclick=()=>s.replay()
+    if(proposal)el('#tryRepair').onclick=()=>writer(personal(proposal.script,proposal.original))
     el('#text').onclick=()=>writer()
     if(el('#arrange'))el('#arrange').onclick=()=>s.arrange()
     if(el('#group'))el('#group').onclick=()=>s.independent()
@@ -216,7 +224,7 @@ function update(){
     if(el('#unfurl'))el('#unfurl').onclick=()=>showMode('branch')
   }
   if(s.mode==='layer'){
-    action.innerHTML=`<span>${t('Spread','展开')}</span><input type="range" min="0" max="100" value="${Math.round(s.pressure*100)}" aria-label="${t('Layer pressure','叠写压力')}" style="--value:${s.pressure*100}%"><span>${t('Press','压合')}</span><button id="rotate">${icon('reset')}${t('Next word','换词')}</button>`
+    action.innerHTML=`<span>${t('Spread','展开')}</span><input type="range" min="0" max="100" value="${Math.round(s.pressure*100)}" aria-label="${t('Layer pressure','叠写压力')}" style="--value:${s.pressure*100}%"><span>${t('Press','压合')}</span><button id="rotate">${icon('reset')}${t('Next reading','换读法')}</button>`
     const slider=el<HTMLInputElement>('#action input')
     slider.oninput=()=>{slider.style.setProperty('--value',slider.value+'%');s.setPressure(Number(slider.value)/100)}
     el('#rotate').onclick=()=>{
@@ -278,7 +286,7 @@ function renderRanks(force=false){
   if(selection){
     const word=selection
     const copy=translations[word]?.[zh]??word
-    suggestion.innerHTML=`<span>${safe(copy)} · ${list.find(x=>x.word===word)?.score.toFixed(3)??''}</span><button id="insert">${t('Add','加入')} “${safe(word)}” ${icon('up')}</button>`
+    suggestion.innerHTML=`<span>${safe(s.sample(word))}</span><span>${safe(copy)} · ${list.find(x=>x.word===word)?.score.toFixed(3)??''}</span><button id="insert">${t('Add','加入')} “${safe(word)}” ${icon('up')}</button>`
     el('#insert').onclick=()=>{panel=false;near.hidden=true;s.insertNeighbor(word)}
   }else{
     const hint=t('Cosine similarity · Pick a word to try it','余弦相似度 · 点选候选词试写')
@@ -320,7 +328,7 @@ s.onSuggestion=word=>{
   const gloss=translations[word]?.[zh]
   open(`<div class="micro">384 D  /  cos  ${score?.toFixed(4)??'—'}</div><h2>${safe(word)}</h2>
   <p>${safe(gloss||t('Nearby in this vocabulary','这组词在当前词表中的近邻'))}</p>
-  <blockquote>${safe([...s.words,word].join('   /   '))}</blockquote>
+  <blockquote>${safe(s.sample(word))}</blockquote>
   <div class="actions"><button id="back" class="subtle">${t('Back','返回')}</button><button id="fork" class="primary">${t('Add to this branch','加入这处分叉')} ${icon('right')}</button></div>`)
   el('#back').onclick=close;el('#fork').onclick=()=>{close();s.insertNeighbor(word)}
 }
@@ -351,7 +359,7 @@ window.addEventListener('hashchange',()=>change(findPiece(location.hash.slice(1)
 async function load(){
   failed=false
   try{
-    const response=await fetch('./lexicon.f32')
+    const response=await fetch('./lexicon.f32?v=0.2.0')
     if(!response.ok)throw Error('lexicon')
     const buffer=new Float32Array(await response.arrayBuffer())
     mean=indexEmbeddings(buffer,s.bank)

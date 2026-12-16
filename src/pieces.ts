@@ -1,74 +1,117 @@
 import type {Placed} from './plane.ts'
-export type Pair = [string,string]
-export type Piece = {
-  board?:Placed[], id:string, title:Pair, author:string, type:Pair, script:string,
-  line:string, note: Pair, links?:[string,string][], shelf:string, focus?:number, blend?:number[],
+export type Pair=[string,string]
+export type Piece={
+  board?:Placed[],id:string,title:Pair,author:string,type:Pair,script:string,
+  line:string,note:Pair,links?:[string,string][],shelf:string,focus?:number
 }
-const hong: [string,string] = ['洪迈 ·《容斋随笔》所收〈诗词改字〉','https://www.shidianguji.com/zh/book/SBCK363/chapter/1j74185td56bc_486']
-const written: Pair = ['Original study','原创习作']
+const hong:Pair=['洪迈 ·《容斋续笔》卷八〈诗词改字〉','https://www.shidianguji.com/zh/book/SBCK363/chapter/1j74185td56bc_486']
+const written:Pair=['Composed for Elseword','原创口述示例']
 export const pieces:Piece[]=[
   {
-    id:'home', title:['Homesick','念家'], author:'Elseword', type:written,
-    line:'I felt, um, um, warmth, longing, sorrow for home.',
-    script:'I felt [warmth|longing|sorrow] for home.', focus:1, shelf:'feeling',
-    note:['A pause, then three feelings in quick succession. The hesitation can go. All three feelings belong to the same moment.','停了一下，三个词接连冒出来。气口可以拿掉，三个感受却属于同一刻。']
+    id:'voice',title:['The recording','那段录音'],author:'Elseword',type:written,
+    line:'后来我把那段录音又听了一遍，才明白自己舍不得删掉的，呃，呃，是他的声音，是他说的那句「我在听」，或者更准确地说，是他说完以后，等我开口的那几秒钟。',
+    script:'后来我把那段录音又听了一遍，才明白自己舍不得删掉的，[是他的声音|是他说的那句「我在听」|是他说完以后，等我开口的那几秒钟]。',focus:2,shelf:'listening',
+    note:['The speaker listens again. First it is his voice, then the specific words “I’m listening,” then the time he left for a reply. Each attempt shifts what is worth keeping. Open Line to hear the phrasing on the page.','同一段录音，先舍不得声音，再舍不得一句话，最后连那几秒没有声音的地方也想留下。点「原句」可以看见中间的停顿，再单独拿掉两个「呃」。']
   },
   {
-    id:'spring', title:['Spring wind','泊船瓜洲'], author:'王安石', type:['Reported revisions','笔记所载异文'],
-    line:'春风又绿江南岸，明月何时照我还。', script:'春风又[到|过|入|满|绿]江南岸。', focus:4, shelf:'spring',
-    note:['Hong Mai recounts four earlier verbs before 绿, “to turn green.” His account mentions other trials too. Only the five named choices appear here, in simplified characters.','洪迈转述改字经过，称先后试了十来个字。这里只排出文中点名的五个字，转为简体。到、过、入、满写风的去向，绿让你看见了岸。'], links:[hong]
+    id:'speed',title:['The rate of change','膨胀得有多快'],author:'Adam G. Riess',type:['Nobel lecture · 2011 · Chinese adaptation','诺贝尔物理学奖演讲 · 2011 · 片段中译'],
+    line:'读到宇宙膨胀、引力和宇宙学那两章时，我就知道自己想研究什么了：测量宇宙膨胀得有多快，或者更确切地说，它的膨胀速度减慢得有多快。',
+    script:'读到宇宙膨胀、引力和宇宙学那两章时，我就知道自己想研究什么了：测量[宇宙膨胀得有多快|它的膨胀速度减慢得有多快]。',focus:1,shelf:'rate',
+    note:['Riess recounts a question he wanted to investigate as a student. “Or rather” changes the quantity to be measured. The second formulation describes his earlier expectation. The lecture goes on to tell how it was overturned. The Chinese text is a shortened translation.','里斯在回忆学生时代想测量什么。说到 or rather，他把问题从速度改成了速度的变化。这里保留当时以为膨胀会减慢的预期，后来他参与的观测却指向加速。中文为节译。'],
+    links:[['Nobel Prize · My Path to the Accelerating Universe · The Education of a Cosmologist','https://www.nobelprize.org/uploads/2018/06/riess_lecture.pdf#page=2']]
   },
   {
-    id:'one', title:['One device','一部设备'], author:'Steve Jobs', type:['Keynote · 2007','发布会 · 2007'],
-    line:'An iPod, a phone, and an Internet communicator.', script:'[an iPod|a phone|an Internet communicator] iPhone', shelf:'device', focus:1,
-    note:['Jobs repeats the list at Macworld, then reveals one device. Each branch names a function. Grouping those phrases beside the name is our reading of the reveal.','乔布斯在 Macworld 反复说出这组词，最后揭晓是一部设备。三项功能都成立。把它们写在同一个名字旁边，是这里对演讲的编排。'],
-    links:[['Steve Jobs Archive · Make Something Wonderful','https://book.stevejobsarchive.com/#:~:text=An%20iPod%2C%20a%20phone'],['Apple · Macworld San Francisco 2007','https://podcasts.apple.com/us/podcast/macworld-san-francisco-2007-keynote-address/id1473854035?i=1000756334348']]
+    id:'scope',title:['Only one reason?','唯一的原因？'],author:'Lyndon B. Johnson',type:['Press Q&A · 13 March 1965','记者会答问 · 1965 年 3 月 13 日'],
+    line:'That is not the reason, though, or rather, that is not the sole reason why I should be interested in what they are doing.',
+    script:'That is not [the reason|the sole reason] why I should be interested in what they are doing.',focus:1,shelf:'reason',
+    note:['Asked about a visit to Job Corps camps, Johnson begins by ruling out a reason, then limits that denial with “sole.” The transcript records the restart. In 2D the shared opening is printed once.','约翰逊回答去工作团营地访问的原因。先说「这不是原因」，重说时加了 sole，改成「这不是唯一的原因」。两种判断后面接的是同一个从句。二维把重说的开头合写一次。'],
+    links:[['The American Presidency Project · The President’s News Conference','https://www.presidency.ucsb.edu/documents/the-presidents-news-conference-1028#:~:text=the%20sole%20reason']]
+  },
+  {
+    id:'painter',title:['The portrait','画中人'],author:'Patrick Modiano',type:['Nobel lecture · 2014 · English translation','诺贝尔文学奖演讲 · 2014 · 英译本'],
+    line:'He also gave them – or rather revealed – all the grace and nobility that was inside them, beneath their humble appearance.',
+    script:'He also [gave them|revealed] all the grace and nobility that was inside them, beneath their humble appearance.',focus:1,shelf:'portrait',
+    note:['Modiano is describing the people Modigliani painted. “Gave them” would make the painter the source of their grace. “Revealed” locates it in the sitters. This contrast appears in the published English lecture.','莫迪亚诺讲莫迪利亚尼笔下的人。说「赋予」，优雅似乎来自画家。改成「揭示」，优雅本来就在被画的人身上。这个改口见于演讲英译稿。'],
+    links:[['Nobel Prize · Patrick Modiano, Nobel lecture · Modigliani passage','https://www.nobelprize.org/uploads/2018/06/modiano-lecture_en-1.pdf#page=15']]
+  },
+  {
+    id:'flute',title:['One sound','前赤壁赋'],author:'苏轼',type:['Parallel similes · Rhapsody on the Red Cliffs','并存的譬喻 ·《前赤壁赋》'],
+    line:'客有吹洞箫者，倚歌而和之。其声呜呜然，如怨如慕、如泣如诉，余音袅袅，不绝如缕。',
+    script:'客有吹洞箫者，倚歌而和之。其声呜呜然，[如怨|如慕|如泣|如诉]，余音袅袅，不绝如缕。',shelf:'flute',
+    note:['A guest accompanies the song on a flute. Four similes occupy one place between the sound and its aftertone. They coexist in the source. Reading a single one in isolation is an experiment here.','箫声已经响了。说它像埋怨、像眷慕、像哭泣、像倾诉，四个比喻都在。顺着任何一条往下读，又会听到同一句余音。原文四者并存，这里转为简体、截到「缕」字。'],
+    links:[['《前赤壁賦》· 维基文库','https://zh.wikisource.org/zh/前赤壁賦']]
+  },
+  {
+    id:'prize',title:['The real prize','真正的奖赏'],author:'Richard Feynman',type:['Interview · excerpt in a BBC documentary','访谈 · BBC 纪录片所引片段'],
+    line:'The prize is the pleasure of finding the thing out. The kick in the discovery. The observation other people use it.',
+    script:'The prize is [the pleasure of finding the thing out|the kick in the discovery|the observation other people use it].',shelf:'prize',focus:2,
+    note:['Feynman moves from understanding, to the jolt of finding something, to watching other people use it. In the subtitles only the first phrase has a subject and verb. We carry them forward. Wording checked against a transcript mirror.','费曼说的是奖赏。先是想通，再是发现那一刻的兴奋，最后是看见别人用它。字幕里只有第一句带有主语和系动词。我们把它们接到后两句前面。措辞据字幕镜像。'],
+    links:[['The Fantastic Mr Feynman · 22:48–22:55 · transcript mirror','https://subsaga.com/bbc/life/2013/the-fantastic-mr-feynman.html#:~:text=The%20observation%20other%20people%20use%20it']]
+  },
+  {
+    id:'garden',title:['Two ways to live','兰亭集序'],author:'王羲之',type:['Parallel clauses · Preface to the Orchid Pavilion','并列分句 ·《兰亭集序》'],
+    line:'夫人之相与，俯仰一世，或取诸怀抱，悟言一室之内，或因寄所托，放浪形骸之外。',
+    script:'夫人之相与，俯仰一世，[或取诸怀抱，悟言一室之内|或因寄所托，放浪形骸之外]。',shelf:'garden',
+    note:['After a shared reflection on a lifetime, the first 或 opens a room for conversation. The second opens a life outside it. Each alternative is a complete pair of clauses.','先说人与人相处，俯仰之间便是一生。第一个「或」写相对而谈，第二个「或」写放浪形骸。两个分支各带着自己的小句。采用「悟言」的传本，转为简体。'],
+    links:[['《蘭亭集序》· 冯承素摹本释文','https://zh.wikisource.org/zh/蘭亭集序']]
+  },
+  {
+    id:'one',title:['One device','一部设备'],author:'Steve Jobs',type:['Keynote · Macworld 2007 · Chinese adaptation','发布会 · Macworld 2007 · 片段中译'],
+    line:'今天我们要推出三款这样的革命性产品。第一款是带触控的宽屏 iPod，第二款是一部革命性的手机，第三款是一台突破性的互联网通信设备。……这是一部设备，我们叫它 iPhone。',
+    script:'今天我们要推出三款这样的革命性产品。[带触控的宽屏 iPod|一部革命性的手机|一台突破性的互联网通信设备]。这是一部设备，我们叫它 iPhone。',shelf:'device',focus:1,
+    note:['Jobs names three products, then reveals they are one. This abridged Chinese translation omits repeats between the list and the reveal. The staged list is a contrast to spontaneous repair.','乔布斯用三项介绍铺垫同一件产品。这里按发布会文字记录节译，省略中间反复念出的清单。刻意安排的揭晓可以和即兴改口对读。'],
+    links:[['Steve Jobs Archive · Make Something Wonderful','https://book.stevejobsarchive.com/#:~:text=three%20revolutionary%20products'],['Apple · Macworld San Francisco 2007','https://podcasts.apple.com/us/podcast/macworld-san-francisco-2007-keynote-address/id1473854035?i=1000756334348']]
+  },
+  {
+    id:'rain',title:['After the rain','雨刚停'],author:'Elseword',type:written,
+    line:'我们从电影院出来的时候，呃呃，然后然后，雨刚停。那条每天都要走的街，忽然显得安静、空旷，或者说，寂寥，连鞋底沾着水的声音都听得见。',
+    script:'我们从电影院出来的时候，雨刚停。那条每天都要走的街，忽然显得[安静|空旷|寂寥]，连鞋底沾着水的声音都听得见。',focus:1,shelf:'quiet',
+    note:['Quiet describes sound. Empty describes space. 寂寥 brings the speaker into the street. Try moving the blend toward each of the three words.','安静说的是声音，空旷说的是空间。到「寂寥」，街上才有了说话的那个人。开头的气口可以消失，三种判断可以同时留下。']
+  },
+  {
+    id:'tomorrow',title:['By the door','门边'],author:'Elseword',type:written,
+    line:'When you asked why I was still standing by the door, I wanted to stay. I wanted to leave. I wanted you to ask me to stay.',
+    script:'When you asked why I was still standing by the door, I wanted [to stay|to leave|you to ask me to stay].',shelf:'stay',focus:2,
+    note:['The last attempt changes the subject of the action. The speaker can stay or leave alone. Asking requires somebody else.','说到最后，动作换了主语。留下和离开都可以自己做。希望你开口挽留，才把另一个人带进来。']
+  },
+  {
+    id:'spring',title:['Spring wind','泊船瓜洲'],author:'王安石',type:['Reported revisions','笔记所载改字'],
+    line:'京口瓜洲一水间，钟山只隔数重山。春风又绿江南岸，明月何时照我还？',
+    script:'京口瓜洲一水间，钟山只隔数重山。春风又[到|过|入|满|绿]江南岸，明月何时照我还？',focus:4,shelf:'spring',
+    note:['Hong Mai reports several attempts before 绿, “to turn green.” These are five choices the account names. The poem and the report are separate sources.','洪迈转述改字经过，称先后试了十来个字。这里把他点名的五个字放回全诗，转为简体。到、过、入、满写风的去向，绿让你看见了岸。'],
+    links:[hong,['《泊船瓜洲》· 诗文及异文','https://www.cn3e.cn/shiwen/songdai/209908epz.html']]
   },
   {
     id:'door',title:['At the door','题李凝幽居'],author:'贾岛',type:['Literary anecdote','诗话典故'],
-    line:'鸟宿池边树，僧敲月下门。',script:'僧[推|敲]月下门。',focus:1,shelf:'door',
-    note:['A story preserved in Shiren yuxie puts two gestures at the same door. 推 pushes it. 敲 knocks on it. Only one lets us hear the visitor before we see him.','《诗人玉屑》收录了“推敲”的故事。同一扇门，推和敲是两个手势。用“敲”，人还没入画，先听到了声响。'],
-    links:[['《诗人玉屑》卷十五 · 僧敲月下門','https://zh.wikisource.org/zh/詩人玉屑/卷15#僧敲月下門']]
+    line:'闲居少邻并，草径入荒园。鸟宿池边树，僧敲月下门。过桥分野色，移石动云根。',
+    script:'闲居少邻并，草径入荒园。鸟宿池边树，僧[推|敲]月下门。过桥分野色，移石动云根。',focus:1,shelf:'door',
+    note:['An anecdote in Shiren yuxie puts two gestures at the same door. Only one lets us hear the visitor. Here the poem is excerpted and set in simplified characters.','《诗人玉屑》收录了「推敲」的故事。推和敲是两个手势。用「敲」，人还没入画，先听到了声响。这里节选原诗，转为简体。'],
+    links:[['《诗人玉屑》卷十五 · 僧敲月下門','https://zh.wikisource.org/zh/詩人玉屑/卷15#僧敲月下門'],['《題李凝幽居》· 维基文库','https://zh.wikisource.org/zh-hant/題李凝幽居']]
   },
   {
-    id:'prize',title:['The prize','发现的乐趣'],author:'Richard Feynman',type:['Interview excerpt','访谈片段'],
-    line:'The prize is the pleasure of finding the thing out. The kick in the discovery.',
-    script:'The prize is [the pleasure of finding the thing out|the kick in the discovery].',shelf:'prize',
-    note:['In an interview excerpt reused by the BBC, Feynman names the reward twice. The second phrase gives discovery a physical jolt. We align both after “is.”','费曼在 BBC 纪录片引用的访谈中连用两种说法。第二句里的 kick 让发现有了身体感。这里把两句接在同一个 is 后面。'],
-    links:[['The Fantastic Mr Feynman · BBC, opening captions 00:29–00:34 (transcript mirror)','https://subsaga.com/bbc/life/2013/the-fantastic-mr-feynman.html']]
-  },
-  {
-    id:'rain',title:['After rain','雨刚停'],author:'Elseword',type:written,
-    line:'呃呃，然后然后，雨停了。街上很安静、空旷，或者说，寂寥。',script:'雨停了。街上很[安静|空旷|寂寥]。',focus:1,shelf:'quiet',
-    note:['Quiet describes sound. Empty describes space. 寂寥 brings the speaker into the street. The opening stutter can disappear without collapsing these distinctions.','安静说的是声音，空旷说的是空间。到“寂寥”，街上才有了说话的那个人。开头的气口可以消失，三种判断可以同时留下。']
-  },
-  {
-    id:'truths',title:['These truths','这些真理'],author:'Declaration of Independence',type:['Textual revisions · 1776','草稿与定稿 · 1776'],
-    line:'We hold these truths to be self-evident,',script:'We hold these truths to be [sacred & undeniable|self-evident].',focus:1,shelf:'truth',
-    note:['A reconstruction of Jefferson’s early draft and the adopted text diverge at this hinge. These are stages of a collective revision.','这里对读的是朱利安·博伊德重构的杰斐逊早期草稿与通过的文本。这段文字历经多人修订。'],
+    id:'truths',title:['These truths','这些真理'],author:'Declaration of Independence',type:['Draft and adopted text · 1776','草稿与定稿 · 1776'],
+    line:'We hold these truths to be self-evident, that all men are created equal, that they are endowed by their Creator with certain unalienable Rights,',
+    script:'We hold these truths to be [sacred & undeniable|self-evident], that all men are created equal, that they are endowed by their Creator with certain unalienable Rights,',focus:1,shelf:'truth',
+    note:['The first option comes from a reconstruction of Jefferson’s rough draft. The continuation comes from the adopted text. Other changes in the draft are outside this comparison.','第一种说法出自博伊德重构的杰斐逊早期草稿。为了单独比较这一处，后半句沿用通过的文本，截到 Rights。这个拼接没有重现草稿全文。'],
     links:[['Library of Congress · Reconstructed rough draft','https://www.loc.gov/exhibits/declara/ruffdrft.html'],['US National Archives · Adopted text','https://www.archives.gov/founding-docs/declaration-transcript']]
   },
   {
     id:'people',title:['The people','人民'],author:'Abraham Lincoln',type:['Parallel phrasing · 1863','排比 · 1863'],
-    line:'government of the people, by the people, for the people, shall not perish from the earth.',
-    script:'government [of|by|for] the people', focus:1, shelf:'civic',
-    note:['The Gettysburg Address repeats two words. Folding the phrase brings out the work done by three small prepositions. Each one changes the relation.','《葛底斯堡演说》里，反复出现的 the people 折到一起，三个介词各自承担的关系便显了出来。'],
+    line:'… and that this government of the people, by the people, for the people, shall not perish from the earth.',
+    script:'… and that this government [of the people|by the people|for the people], shall not perish from the earth.',focus:1,shelf:'civic',
+    note:['The Hay draft of the Gettysburg Address repeats a noun phrase with three different prepositions. Each preposition changes the people’s relation to government.','《葛底斯堡演说》海伊稿的结尾重复了三次 the people。把每个短语连同介词保留，三种关系就可以并排读。'],
     links:[['Library of Congress · Gettysburg Address, Hay draft','https://www.loc.gov/exhibits/gettysburg-address/ext/trans-hay-draft.html']]
   },
   {
-    id:'date',title:['A date','这一天'],author:'Franklin D. Roosevelt',type:['Typescript revision · 1941','打字稿改笔 · 1941'],
-    line:'a date which will live in infamy',script:'a date which will live in [world history|infamy]',focus:1,shelf:'history',
-    note:['Roosevelt changed the opening of his dictated draft by hand. The first phrasing places a day in time. The second passes judgment on it.','罗斯福亲笔修改了口述打字稿的开场。前一个说法把这一天放进时间里，后一个说法作出了判断。'],
-    links:[['US National Archives · First typed draft','https://www.archives.gov/education/lessons/day-of-infamy']]
+    id:'home',title:['Homesick','念家'],author:'Elseword',type:written,
+    line:'When I heard someone speaking my own dialect on the train, I felt a sudden, um, um, warmth, longing, sorrow for a place I had wanted so badly to leave.',
+    script:'When I heard someone speaking my own dialect on the train, I felt a sudden [warmth|longing|sorrow] for a place I had wanted so badly to leave.',focus:1,shelf:'feeling',
+    note:['There is a whole journey on either side of the pause. The three words can occupy the same moment.','有人在火车上说起自己的方言。想离开的地方和思念的地方是同一个。三个感受也可以同时成立。']
   },
   {
     id:'river',title:['Red Cliff','念奴娇·赤壁怀古'],author:'苏轼',type:['Reported variants','笔记所载异文'],
-    line:'乱石穿空，惊涛拍岸。',script:'乱石[穿空|崩云]，惊涛[拍岸|掠岸]。',shelf:'river',
-    note:['Hong Mai records variant readings in paired lines. The two junctions here are independent. Some combinations are made possible by the interface alone.','洪迈记下的异文里，两处动词一起变了。在这里，两处分叉可以独立选择。自由组合出的读法未必见于传本。'],links:[hong]
-  },
-  {
-    id:'tomorrow',title:['Tomorrow','明天'],author:'Elseword',type:written,
-    line:'I want to stay. I want to leave. I want to be asked to stay.',script:'I want [to stay|to leave|to be asked to stay].',shelf:'stay',focus:2,
-    note:['A correction can carry a second wish. Try pressing the layers together, then let them drift apart again.','改口的时候，也许说出了第二个愿望。试着把这些话压到一起，再让它们慢慢分开。']
+    line:'大江东去，浪淘尽，千古风流人物。故垒西边，人道是，三国周郎赤壁。乱石穿空，惊涛拍岸，卷起千堆雪。',
+    script:'大江东去，浪淘尽，千古风流人物。故垒西边，人道是，三国周郎赤壁。乱石[穿空|崩云]，惊涛[拍岸|掠岸]，卷起千堆雪。',shelf:'river',
+    note:['Hong Mai records variant readings in paired lines. The two junctions can be changed independently here. Some combinations belong only to this experiment.','洪迈记下的异文里，两处动词一起变了。在这里，两处分叉可以独立选择。自由组合出的读法未必见于传本。'],links:[hong,['《念奴嬌》·《御定詞譜》与《容齋續筆》版本对读','https://zh.wikisource.org/zh-hant/念奴嬌_赤壁懷古']]
   }
 ]

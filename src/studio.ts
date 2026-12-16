@@ -1,4 +1,5 @@
-import {parsePhrase,cleanBreaths,splitPhrase,flatten,reading} from './logic.ts'
+import {branchSelection,isProse,suggestRepair} from './revision.ts'
+import {parsePhrase,cleanBreaths,flatten} from './logic.ts'
 import {el,get,set,safe,icon,all,toast,download} from './ui.ts'
 import type {Stage} from './stage.ts'
 import type {Placed} from './plane.ts'
@@ -38,24 +39,25 @@ export type Tr=(en:string,zh:string)=>string
 export function writeSheet(s:Stage,t:Tr,open:Open,apply:(p:Piece)=>void,initial?:Piece){
   const history=versions()
   const active=initial??s.piece
-  let original=initial?.line??(s.piece.id==='draft'?s.piece.line:'')
+  let original=active.line
   const unsent=initial?null:get('typing')
   if(unsent)original=get('original')
-  const start=unsent||active.script
+  const start=unsent||(initial||active.id==='draft'?active.script:active.line)
   open(`<span class="micro">ELSEWORD &nbsp; / &nbsp; ${t('STUDIO','写作')}</span>
-    <h2>${t('Write in layers','让词并排生长')}</h2>
-    <p>${t('Select a word or a list, then choose Branch. Separate alternatives with a vertical bar.','选中一个词或一串并列的词，再点「分叉」。也可以直接在方括号里用竖线分隔。')}</p>
-    <div class="row"><code>${t('I felt [joy|sorrow] as I left.','风吹过[安静|空旷]的街。')}</code><button id="startFresh">${t('Start fresh','新写一句')}</button></div>
-    <textarea id="draft" aria-label="${t('Your words','你的句子')}" maxlength="360" placeholder="${t('Type or paste a transcript…','输入或粘贴口述文字…')}" spellcheck="false"></textarea>
+    <h2>${t('Where did you change your mind?','从哪儿开始改口？')}</h2>
+    <p>${t('Paste speech or dictate here. Select the part you want to try again, then choose Branch.','在这里粘贴口述，或用系统听写。选中想再说一遍的那一段，点「分叉」，接着写下另一种说法。')}</p>
+    <div class="row"><code>${t('I wanted [to stay|you to ask me to stay].','我以为我在等[一个人|一句让我留下的话]。')}</code><button id="startFresh">${t('Start fresh','新写一句')}</button></div>
+    <textarea id="draft" aria-label="${t('Your words','你的句子')}" maxlength="900" placeholder="${t('Type or paste a transcript…','输入或粘贴口述文字…')}" spellcheck="false"></textarea>
     <div class="row">
       <button id="split">${icon('branch')}${t('Branch','分叉')}</button>
+      <button id="repair" hidden>${t('Find self-repair','试拆改口')}</button>
       <button id="clean">${t('Trim fillers','去掉气口')}</button>
       <button id="undo">${icon('reset')}${t('Undo','撤销')}</button>
     </div>
     <div id="status" class="status" role="status"></div>
-    <div class="actions"><button class="subtle" id="useCurrent">${t('Use current example','用当前句子')}</button>
+    <div class="actions"><button class="subtle" id="useCurrent">${t('Use current layout','用当前分叉')}</button>
     <button class="primary" id="apply">${t('Open on canvas','放到画布上')} ${icon('right')}</button></div>
-    <details open><summary class="help">${t('Saved on this device','保存在本机')} · ${history.length}</summary>
+    <details><summary class="help">${t('Saved on this device','保存在本机')} · ${history.length}</summary>
       <button id="reopen" class="help">${t('Open a .json file','打开 .json 文件')} ${icon('up')}</button><input hidden id="loadJSON" type="file" accept=".json,application/json">
       <p>${t('Your last 30 opened drafts stay in this browser. Plain text is never sent to a server.','最近打开的 30 份草稿保存在当前浏览器，文字不上传。')}</p>
       ${history.map((v,i)=>`<button class="listItem history" data-history="${i}"><span class="micro">${i+1}</span><span>${safe(v.script)}</span><small>${safe(new Date(v.date).toLocaleDateString())}</small></button>`).join('')}
@@ -67,6 +69,9 @@ export function writeSheet(s:Stage,t:Tr,open:Open,apply:(p:Piece)=>void,initial?
   const hint=el('#status')
   function render(save=true){
     const raw=area.value
+    const proposal=suggestRepair(raw)
+    el('#repair').hidden=!proposal
+    if(proposal)el('#repair').textContent=proposal.kind==='parallel'?t('Compare clauses','试拆并列'):t('Find self-repair','试拆改口')
     let ok=true
     if(save){ok=set('typing',raw);set('original',original)}
     applyBtn.disabled=true
@@ -74,9 +79,13 @@ export function writeSheet(s:Stage,t:Tr,open:Open,apply:(p:Piece)=>void,initial?
     el<HTMLButtonElement>('#undo').disabled=!stack.length
     hint.classList.remove('bad')
     try{
-      const slots=parsePhrase(cleanBreaths(raw)).slots
+      const trimmed=cleanBreaths(raw)
+      const slots=isProse(trimmed)?[]:parsePhrase(trimmed).slots
       applyBtn.disabled=false
       hint.textContent=slots.map(o=>o.join('  /  ')).join('    ·    ')
+      if(!slots.length)hint.textContent=proposal?
+        (proposal.kind==='parallel'?t('Repeated opening','重复的开头')+' “'+proposal.cue+'”':t('Possible revision','可能的改口'))+'  ·  '+proposal.choices.join('   /   '):
+        t('You can also leave the whole sentence on the page.','也可以先放下整句，之后再选一段分叉。')
       if(!ok)hint.textContent=t('Storage unavailable. Export before closing.','存储不可用，请在关闭前导出。')
     }catch(err){
       hint.classList.add('bad')
@@ -85,9 +94,9 @@ export function writeSheet(s:Stage,t:Tr,open:Open,apply:(p:Piece)=>void,initial?
         syntax:t('Check the brackets. They must be paired and cannot nest.','检查方括号是否成对。分叉不能嵌套。'),
         missing:t('Select a phrase to branch, or add [one|two].','选中想要分叉的词，或输入 [词一|词二]。'),
         duplicate:t('Use different words within each branch.','一处分叉里请使用不同的词。'),
-        options:t('Add 2–5 alternatives per branch, up to 70 characters each.','每处写 2 至 5 个不同说法，每个不超过 70 字。'),
+        options:t('Add 2–5 alternatives per branch, up to 180 characters each.','每处写 2 至 5 个不同说法，每个不超过 180 字。'),
         groups:t('Use up to three branching points per sentence.','每句最多可有三处分叉。'),
-        length:t('Keep the sentence within 360 characters.','请把句子控制在 360 字以内。')
+        length:t('Keep the sentence within 900 characters.','请把句子控制在 900 字以内。')
       } as Record<string,string>)[key]
     }
     prev=area.value
@@ -96,16 +105,27 @@ export function writeSheet(s:Stage,t:Tr,open:Open,apply:(p:Piece)=>void,initial?
     stack.push({text:area.value,line:original})
     area.value=next;original=source;render();area.focus();area.setSelectionRange(from,end)
   }
+  let replaced=false
+  area.addEventListener('beforeinput',()=>{
+    replaced=area.selectionStart===0&&area.selectionEnd===area.value.length
+  })
   area.addEventListener('input',()=>{
     if(prev!==area.value){
       stack.push({text:prev,line:original})
       if(stack.length>70)stack.shift()
-      original=''
+      // Keep the source when refining a proposed bracketed alternative.
+      // Replacing the whole passage starts a new source instead.
+      if(!area.value||replaced||prev===original)original=''
+      replaced=false
       render()
     }
   })
   el('#startFresh').onclick=()=>change('')
-  el('#useCurrent').onclick=()=>change(active.script,active.id==='draft'?active.line:'')
+  el('#useCurrent').onclick=()=>change(active.script,active.line)
+  el('#repair').onclick=()=>{
+    const result=suggestRepair(area.value)
+    if(result)change(result.script,original||area.value)
+  }
   el('#undo').onclick=()=>{
     const v=stack.pop();if(v){area.value=v.text;original=v.line;render();area.focus()}
   }
@@ -118,13 +138,12 @@ export function writeSheet(s:Stage,t:Tr,open:Open,apply:(p:Piece)=>void,initial?
     const inGroup=left.lastIndexOf('[')>left.lastIndexOf(']')
     if(inGroup&&!selected.match(/[\[\]]/)){
       const i=value.indexOf(']',b)
-      if(i!==-1){change(value.slice(0,i)+'|'+value.slice(i),'',i+1);return}
+      if(i!==-1){change(value.slice(0,i)+'|'+value.slice(i),original||flatten(value),i+1);return}
     }
     if(/[\[\]]/.test(selected)){hint.textContent=t('Select plain words outside the brackets.','请选择括号外的文字。');return}
-    const group=splitPhrase(selected||t('word','词'))
-    const needs=group.endsWith('|]')
-    const i=left.length+(needs&&selected?group.length-1:1)
-    change(left+group+right,original||flatten(value),i,selected?i:left.length+group.length-2)
+    const choice=branchSelection(value,a,b)
+    if(choice)change(choice.script,original||flatten(value),choice.position)
+    else if(!selected)change(left+'[|]'+right,original||flatten(value),left.length+1)
   }
   all('[data-history]').forEach(b=>b.onclick=()=>{
     const v=history[Number(b.dataset.history)]
@@ -148,7 +167,7 @@ export function writeSheet(s:Stage,t:Tr,open:Open,apply:(p:Piece)=>void,initial?
   }
   applyBtn.onclick=()=>{
     const txt=area.value.trim()
-    const p=personal(cleanBreaths(txt),original||flatten(txt))
+    const p=personal(cleanBreaths(txt),original||flatten(txt),txt===active.script?active.board:undefined)
     if(!remember(p))toast(t('Local saving is unavailable','本地保存不可用'))
     set('typing','');set('original','');apply(p)
   }

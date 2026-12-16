@@ -1,16 +1,43 @@
 # Elseword · 叠言
 
-A black page for the words that compete for the same place in a sentence.
+[在线试写 · Open the page](https://yuhangchill.github.io/elseword/)　 [60 秒短片 · Film](https://yuhangchill.github.io/elseword/elseword.mp4?v=0.2.0)　 [例句与研究 · Reading notes](RESEARCH.md)
 
-Click the page and type. Enter leaves the word there. Drag to move it, double-click to edit, or empty it to remove it. The nearest group receives a new word. Shift-click starts a separate group. **Arrange** temporarily aligns the writing. Switch it off to recover the positions you chose.
+> 后来我把那段录音又听了一遍，才明白自己舍不得删掉的，<br>
+> 　　是他的声音<br>
+> 　　是他说的那句「我在听」<br>
+> 　　是他说完以后，等我开口的那几秒钟。
 
-Switch to **3D** and drag to rotate. Click a fork, then **Nearby words**. The cross changes the influence of each word. Choose a suggestion to bring it into the draft. **Layer** lets you press several readings together. **Text** accepts a transcript or an explicit branch such as `I felt [warmth|longing|sorrow] for home.`
+Begin a sentence. When you want to say part of it a second way, keep both. A fork can hold a verb, a qualification, or the rest of a thought.
 
-点空白处落笔，回车留下，双击再编辑。按住 Shift 点空白处另起一组。点「排齐」可以试排，关掉便恢复手摆位置。进入三维，点分叉，再选择「附近的词」。拖动十字会改变词的权重。点署名查看原文与编排说明。
+## 试一下
+
+点一次 **新写**，在空白处写一句话。选中其中一段，点 **在此分叉** 或按 Option / Alt + Enter。写下另一个版本，回车。已放下的文字可双击编辑。拖到哪里，就停在哪里。靠近只决定归入哪一组。按住 Shift 点空白处可另起一组。**排齐** 只在开启时生效。
+
+也可以在 **文本** 里粘贴口述或使用系统听写。**试拆改口** 从「或者说」等提示寻找可能的分界，**试拆并列** 比较相邻分句重复的开头。确认前可以手动改方括号。比如 `我以为我在等[一个人|一句让我留下的话]。`
+
+打开 [雨刚停](https://yuhangchill.github.io/elseword/#rain)。切到 **3D**，拖动旋转，点叉点，再打开 **附近的词**。拖十字改变权重，点候选看整句话，决定是否加入。试试 [里斯的测量问题](https://yuhangchill.github.io/elseword/#speed) 和 [约翰逊的限定词](https://yuhangchill.github.io/elseword/#scope)。点署名看出处。
+
+## Try it in English
+
+[Start here](https://yuhangchill.github.io/elseword/#tomorrow). Click **New** and type anywhere. Select part of the sentence and choose **Branch here**. Write another reading and press Enter. Double-click to edit, erase to remove, drag to place. Shift-click starts a separate group. **Arrange** temporarily aligns the writing.
+
+**Text** accepts dictation or an explicit span such as `When you asked why I was still standing by the door, I wanted [to stay|to leave|you to ask me to stay].` Inspect the proposed boundaries before opening a transcript on the canvas. Pressing a reading forward in **Layer** leaves the others intact.
+
+| Shortcut | Action |
+| --- | --- |
+| 1 / 2 / 3 / 4 | Original line, free placement, 3D, layering |
+| F / W | Switch serif and sans serif / write on a blank page |
+| Option or Alt + Enter | Write a second version of the selected span |
+| Left / right arrows | Previous or next example |
+| Arrow keys in the blend | Move the cross |
+| Esc | Leave the current view or cancel inline editing |
+| Cmd or Ctrl + Z | Undo a canvas edit. Add Shift to redo |
 
 ## Run
 
-Use Node 24 and npm. Run `npm ci` and `npm run dev` from the repository. `npm run build` emits a static site in `dist/` with relative asset URLs. Use HTTP, including for local previews. The Film button uses `public/elseword.mp4`, available separately from the release.
+Use Node 24 and npm. Run `npm ci`, `npm test`, and `npm run dev` from the repository. `npm run build` emits a static site in `dist/` with relative asset URLs. Serve it over HTTP. The film is a separate [release asset](https://github.com/yuhangchill/elseword/releases/tag/v0.2.0). Put it at `public/elseword.mp4` before building or render it locally.
+
+The page accepts typed or pasted text and operating-system dictation. It has no microphone service. The suggestions in [revision.ts](src/revision.ts) use local patterns for Mandarin and English, with at most one automated split per pass. They can misread a clause. You can always choose the span yourself. Text already omitted by a dictation engine cannot be recovered.
 
 ## Meaning and placement
 

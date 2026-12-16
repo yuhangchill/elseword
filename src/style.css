@@ -221,3 +221,30 @@ button[disabled]{pointer-events:none!important}
  #title,#detail{display:none}
  #below{bottom:35px;justify-content:center!important}
 }
+.splitHere{position:absolute;min-height:30px;color:#bbb;background:#000e;font:400 12px "Helvetica Neue",Helvetica,Arial,sans-serif;padding:2px 5px;z-index:4}
+.splitHere:hover{color:#fff}
+#suggestion span+span{color:#888;margin-top:6px}
+#suggestion span{overflow-wrap:anywhere}
+#suggestion button{max-width:100%;text-align:left;white-space:normal}
+#suggestion{max-height:24vh;overflow-y:auto}
+#repair{color:#fff}
+#status{font-family:"Helvetica Neue",Helvetica,Arial,sans-serif}
+#sheet:has(#draft) h2{font-size:26px}
+#sheet:has(#draft) textarea{font-size:18px;line-height:1.65}
+#sheet:has(#draft) .row code{font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;color:#888}
+#sheet blockquote{font:400 22px/1.55 "Helvetica Neue",Helvetica,Arial,"PingFang SC",sans-serif;overflow-wrap:anywhere}
+#neighbors{max-height:calc(100dvh - 170px);overflow-y:auto;overscroll-behavior:contain}
+.rankRow .word{font-size:17px;letter-spacing:-.01em}
+.rankRow{height:auto;min-height:clamp(33px,5.3vh,47px);padding:7px 0}
+.rankRow .word{white-space:normal;overflow-wrap:anywhere}
+.listItem{grid-template-columns:24px minmax(0,1fr) auto}
+#action{max-width:100%;flex-wrap:wrap;justify-content:center;row-gap:1px}
+@media(max-width:700px){
+ body.draft[data-mode=branch] #detail{display:none}
+ body.draft[data-mode=branch] #below{justify-content:center}
+ #neighbors{max-height:calc(100dvh - 203px)}
+ .rankRow .word{font-size:16px}
+}
+@media(max-height:520px){
+ #neighbors{max-height:calc(100dvh - 125px)}
+}

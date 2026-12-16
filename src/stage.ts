@@ -1,3 +1,6 @@
+import {canSplit,splitNode} from './selection.ts'
+import type {Span} from './selection.ts'
+import {readIn,scoreReading} from './reading.ts'
 import {gsap} from 'gsap'
 import {drawGlyph,face,hits,lineLayout,measure,morph,pointSize,ease,han} from './ink.ts'
 import type {Layout,Glyph} from './ink.ts'
@@ -52,6 +55,7 @@ export class Stage{
   private draggingPoint?:XY
   private from:Layout=blank()
   private tween={t:1,opacity:1,depth:0,focus:0,explore:0,intro:1}
+  private score?:ReturnType<typeof scoreReading>
   private paused=false
   private animation=0
   private lastFrame=0
@@ -61,7 +65,7 @@ export class Stage{
   private pinned?:Glyph
   private lastTap?:{id:string,t:number}
   private sparkle={a:0}
-  private editing?:{input:HTMLInputElement,node?:Placed,x:number,y:number,left:number,newGroup:boolean}
+  private editing?:{input:HTMLInputElement,node?:Placed,x:number,y:number,left:number,newGroup:boolean,button:HTMLButtonElement,range?:Span}
   private past:Snapshot[]=[]
   private future:Snapshot[]=[]
   private freshGroup=false
@@ -86,8 +90,8 @@ export class Stage{
   get is3D(){return this.mode==='spatial'||this.mode==='mix'}
   get newGroup(){return this.freshGroup}
   get allWords(){
-    const terms=this.phrase.chunks.flatMap(x=>x.text?tokenize(x.text):[])
-    return [...new Set([...this.phrase.slots.flat(),...terms,...(!this.piece.board?tokenize(this.piece.line):[])])]
+    const content=this.nodes.map(n=>n.text).filter(s=>/[\p{L}\p{N}]/u.test(s))
+    return [...new Set([...this.words,...content,...content.flatMap(tokenize)])]
   }
   get reading(){return serialize(this.nodes,this.focus)}
   get display(){return this.auto?arrange(this.c,this.nodes,this.W,this.H):this.nodes}
@@ -117,11 +121,16 @@ export class Stage{
     this.reveal()
     this.onUpdate()
   }
-  private reveal(){
+  replay(){
+    this.unpin();this.reveal(true)
+  }
+  private reveal(full=false){
     gsap.killTweensOf(this.tween)
     this.from=blank()
     Object.assign(this.tween,{t:1,depth:+this.is3D,focus:0,explore:0,intro:this.stopMotion?1:0})
-    gsap.to(this.tween,{intro:1,duration:this.stopMotion?0:1.32,ease:'none',onUpdate:()=>this.wake()})
+    this.score=this.mode==='branch'&&(!this.piece.board||full)?scoreReading(this.plane()):undefined
+    const duration=this.score?this.score.duration*(full?1.17:.91):this.piece.board?.34:1.16
+    gsap.to(this.tween,{intro:1,duration:this.stopMotion?0:duration,ease:'none',onUpdate:()=>this.wake()})
     this.wake()
   }
   show(mode:Mode,hard=false){
@@ -150,13 +159,18 @@ export class Stage{
   resize(){
     const W=this.stage.clientWidth,H=this.stage.clientHeight
     if(!W||!H)return
-    const oldPortrait=this.H>this.W*1.04
+    const sizeChanged=this.W!==W||this.H!==H
     this.W=W;this.H=H;this.dpr=Math.min(devicePixelRatio||1,2.5)
     this.compact=W<720||H<W*.42
     this.canvas.width=Math.round(W*this.dpr);this.canvas.height=Math.round(H*this.dpr)
     this.c.setTransform(this.dpr,0,0,this.dpr,0,0)
-    if(this.nodes.length&&!this.piece.board&&this.piece.id!=='draft'&&oldPortrait!==(H>W*1.04))
+    if(this.nodes.length&&!this.piece.board&&!this.editing&&!this.drag){
       this.nodes=setup(this.c,this.piece.script,W,H)
+      if(sizeChanged&&this.tween.t<1){
+        this.from=blank();this.tween.t=1
+        gsap.killTweensOf(this.tween,'t')
+      }
+    }
     if(this.editing)this.positionInput()
     this.wake()
   }
@@ -195,7 +209,7 @@ export class Stage{
     const view=this.projected
     const target=view?{glyphs:view.labels}:this.plane()
     const next=morph(this.from,target,k.t)
-    this.shown=k.intro===1?next:{glyphs:next.glyphs.map((g,i)=>{
+    this.shown=k.intro===1?next:this.score?readIn(next,this.score,k.intro*this.score.duration):{glyphs:next.glyphs.map((g,i)=>{
       const q=ease((k.intro-.62*i/next.glyphs.length)/.38)
       return {...g,alpha:g.alpha*q,y:g.y+(1-q)*4,blur:(1-q)*1.8}
     })}
@@ -246,7 +260,13 @@ export class Stage{
     if(hover&&!this.drag&&!this.editing&&this.sparkle.a>.002){
       const v=this.bank.get(hover.text)
       const g=[...labels,...this.near].find(g=>g.id===hover.id)??hover
-      if(v&&g.id!=='suggested')vectorTag(c,g,v,W,H,this.sparkle.a,this.ranked.find(r=>r.word===g.text)?.score)
+      if(v&&g.id!=='suggested'){
+        if(g.id.includes(':')){
+          c.fillStyle='rgba(235,235,235,'+(.55*this.sparkle.a)+')'
+          c.fillRect(g.x-g.w/2,g.y+g.h/2+1,g.w,.75)
+        }
+        vectorTag(c,g,v,W,H,this.sparkle.a,this.ranked.find(r=>r.word===g.text)?.score)
+      }
     }
   }
   updateBlend(reseed=false){
@@ -319,9 +339,12 @@ export class Stage{
   }
   private commit(rewrite=true){
     const script=serialize(this.nodes)
-    this.piece={id:'draft',shelf:'all',title:['My writing','我的句子'],author:'',type:['Local draft','本机草稿'],
+    const source=this.piece
+    const edited=source.line!==flatten(source.script)||source.id!=='draft'
+    const retain=!!script&&source.line&&(!rewrite||edited)
+    this.piece={id:'draft',shelf:rewrite?'all':source.shelf,title:['My writing','我的句子'],author:'',type:['Local draft','本机草稿'],
       note:['Your words and their positions live in this browser.','文字和位置保存在这个浏览器里。'],
-      script,line:rewrite?flatten(script):this.piece.line,board:copy(this.nodes)}
+      script,line:retain?source.line:flatten(script),board:copy(this.nodes)}
     this.refresh();this.onPersist(this.piece);this.onUpdate();this.wake()
   }
   private positionInput(){
@@ -342,30 +365,70 @@ export class Stage{
     }
     gsap.killTweensOf(this.tween);this.tween.t=1;this.tween.intro=1
     const input=document.createElement('input')
-    input.className='inline';input.spellcheck=false;input.autocomplete='off';input.maxLength=140
+    input.className='inline';input.spellcheck=false;input.autocomplete='off';input.maxLength=900
     input.setAttribute('aria-label',document.documentElement.lang.startsWith('zh')?'在这里写':'Write here')
     input.value=node?.text??''
     const offset=node?measure(this.c,node.text,face(pointSize(this.W,this.H),node.slot>=0&&!han(node.text)))/2:0
-    this.editing={input,node,x:p.x-offset,y:p.y,left:p.x-offset,newGroup:independent||this.freshGroup}
+    const button=document.createElement('button')
+    button.className='splitHere';button.hidden=true
+    button.textContent=document.documentElement.lang.startsWith('zh')?'在此分叉 ↵':'Branch here ↵'
+    button.onpointerdown=e=>e.preventDefault()
+    button.onclick=()=>this.branchHere()
+    this.editing={input,node,x:p.x-offset,y:p.y,left:p.x-offset,newGroup:independent||this.freshGroup,button}
+    const check=()=>{
+      const e=this.editing
+      if(!e||e.input!==input)return
+      const from=input.selectionStart??0,to=input.selectionEnd??from
+      e.button.hidden=!!e.range||from===to||(!!node&&!canSplit(this.nodes,node))||!input.value.slice(from,to).trim()
+      if(e.button.hidden)return
+      const sz=pointSize(this.W,this.H)
+      const dx=measure(this.c,input.value.slice(0,from),face(sz))-input.scrollLeft
+      e.button.style.left=clamp(e.left+dx,10,this.W-114)+'px'
+      e.button.style.top=clamp(e.y+sz*.83,8,this.H-55)+'px'
+    }
+    input.addEventListener('select',check);input.addEventListener('keyup',check)
+    input.addEventListener('pointerup',check)
+    input.addEventListener('input',()=>{button.hidden=true})
     this.positionInput()
     input.addEventListener('input',()=>this.positionInput())
     input.addEventListener('blur',()=>this.finish())
     input.addEventListener('keydown',e=>{
       e.stopPropagation()
       if(e.isComposing||e.keyCode===229)return
+      if(e.altKey&&e.key==='Enter'){e.preventDefault();this.branchHere();return}
       if(e.key==='Enter'||e.key==='Escape'){
         e.preventDefault();this.finish(e.key==='Escape')
       }
     })
-    this.stage.appendChild(input);input.focus({preventScroll:true});if(node)input.select()
+    this.stage.append(input,button);input.focus({preventScroll:true});if(node)input.select()
     this.wake()
+  }
+  private branchHere(){
+    const e=this.editing
+    if(!e||e.range)return
+    const {input}=e,from=input.selectionStart??0,end=input.selectionEnd??0
+    const selected=input.value.slice(from,end).trim()
+    if(!selected||(e.node&&!canSplit(this.nodes,e.node)))return
+    const start=input.value.trim().indexOf(selected,Math.max(0,from-(input.value.length-input.value.trimStart().length)))
+    if(start<0)return
+    const size=pointSize(this.W,this.H)
+    const left=e.left+measure(this.c,input.value.slice(0,from),face(size))-input.scrollLeft
+    if(!e.node)e.newGroup=true
+    this.finish()
+    const target=e.node??this.nodes.at(-1)
+    if(!target)return
+    const p={x:clamp(left,14,this.W-54),y:e.y+size*3.1}
+    if(p.y>this.H*.81)p.y=e.y-size*3.1
+    if(target.text.length*size>this.W*.86)p.y=clamp(e.y+(e.y<this.H*.5?1:-1)*size*6.2,45,this.H-90)
+    this.write(p)
+    if(this.editing)this.editing.range={id:target.id,start,end:start+selected.length}
   }
   finish(cancel=false){
     const e=this.editing
     if(!e)return
     this.editing=undefined
     const text=e.input.value.trim()
-    e.input.remove();this.wake()
+    e.input.remove();e.button.remove();this.wake()
     if(cancel||(!text&&!e.node)||text===e.node?.text)return
     this.checkpoint()
     if(e.node){
@@ -374,11 +437,19 @@ export class Stage{
     }else{
       const width=measure(this.c,text,face(pointSize(this.W,this.H),!han(text)))
       const p={x:clamp(e.left+width*.5,6,this.W-6),y:clamp(e.y,10,this.H-10)}
-      const node=addAt(this.nodes,text,p,this.W,this.H,e.newGroup)
+      const node=e.range?splitNode(this.c,this.nodes,this.W,this.H,e.range,text,p):addAt(this.nodes,text,p,this.W,this.H,e.newGroup)
+      if(!node){this.past.pop();return}
       this.slot=node.slot;this.focus[this.slot]=node.index
     }
     this.freshGroup=false;this.voice.play(this.nodes.length)
-    this.commit()
+    this.commit(!e.range)
+  }
+  sample(word:string){
+    const test=copy(this.nodes)
+    const selected=group(test,this.slot)[this.focus[this.slot]??0]
+    if(!selected)return word
+    selected.text=word
+    return serialize(test,this.focus)
   }
   insertNeighbor(word:string){
     this.checkpoint()
@@ -397,7 +468,7 @@ export class Stage{
     }
     const wordNode=addAt(this.nodes,word,p,W,H,false,members[0].slot)
     this.focus[this.slot]=wordNode.index
-    this.auto=false;this.show('branch');this.commit();this.voice.play(5)
+    this.auto=false;this.show('branch');this.commit(false);this.voice.play(5)
   }
   private accessible(){
     this.keys.replaceChildren()
@@ -475,7 +546,7 @@ export class Stage{
         const nearHandle=this.handle&&distance(p,this.handle)<21
         canvas.style.cursor=nearHandle?'move':marker||g?.slot===-2?'pointer':g&&this.mode==='branch'?'grab':this.is3D?'grab':g?'pointer':this.mode==='branch'?'text':'default'
         const item=g&&hits(this.c,g).find(x=>onGlyph(x,p,2))
-        this.track(nearHandle?undefined:item)
+        this.track(nearHandle?undefined:item&&this.bank.has(item.text)?item:g)
         return
       }
       if(!d.moved&&distance(d.p,p)<4)return
@@ -526,7 +597,7 @@ export class Stage{
         }
         this.lastTap={id:g.id,t:now}
         if(g.slot>=0)this.choose(g)
-        if(!this.is3D)this.track(hits(this.c,g).find(x=>onGlyph(x,p))??g,true)
+        if(!this.is3D)this.track(g,true)
       }else if(this.mode==='mix')this.mixAt(p)
       else if(this.focused)this.back()
     })
