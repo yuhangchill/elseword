@@ -6,8 +6,11 @@ import {film,W,H,duration,fps} from './score.mjs'
 
 const [command,out,...args]=process.argv.slice(2)
 if(!out)throw Error('render.mjs sheet|frame|video out [time in seconds]')
-const canvas=createCanvas(W,H)
+// Supersample to retain fractional motion and the fine numeric annotation.
+const detail=command==='video'?2:1
+const canvas=createCanvas(W*detail,H*detail)
 const c=canvas.getContext('2d')
+c.scale(detail,detail)
 const draw=film(c)
 if(command==='sheet'){
   const times=args.length?args.map(Number):[.8,2.41,4.9,6.5,8.4,10.2,12,13.6,15.7,17.6,18.6,20.43,23.2,25.82,28.2,30.3,32.61,34.65,36.36,39.93,42.16,45.16,48.72,51.62,52.93,55,58.2]
@@ -23,7 +26,7 @@ if(command==='sheet'){
   writeFileSync(out,canvas.toBuffer('image/png'))
 }else if(command==='video'){
   const proc=spawn('ffmpeg',['-hide_banner','-loglevel','error','-y','-f','rawvideo','-pixel_format','rgba',
-    '-video_size',W+'x'+H,'-framerate',String(fps),'-i','pipe:0','-an','-vf','scale=out_color_matrix=bt709:out_range=tv,format=yuv420p',
+    '-video_size',(W*detail)+'x'+(H*detail),'-framerate',String(fps),'-i','pipe:0','-an','-vf','scale='+W+':'+H+':flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p',
     '-color_primaries','bt709','-color_trc','bt709','-colorspace','bt709','-c:v','libx264','-threads','6','-preset','fast','-crf',args[0]||'16',
     '-g','120','-movflags','+faststart',out],{stdio:['pipe','inherit','inherit']})
   const finish=once(proc,'close')

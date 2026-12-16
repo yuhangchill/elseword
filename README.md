@@ -1,43 +1,46 @@
 # Elseword · 叠言
 
-[在线试写 · Open the page](https://yuhangchill.github.io/elseword/)　 [60 秒短片 · Film](https://yuhangchill.github.io/elseword/elseword.mp4?v=0.2.0)　 [例句与研究 · Reading notes](RESEARCH.md)
+[在线试写 · Open the page](https://yuhangchill.github.io/elseword/?v=0.3.0#scope)　 [60 秒短片 · Film](https://yuhangchill.github.io/elseword/elseword.mp4?v=0.3.0)　 [例句与研究 · Reading notes](RESEARCH.md)
 
-> 后来我把那段录音又听了一遍，才明白自己舍不得删掉的，<br>
-> 　　是他的声音<br>
-> 　　是他说的那句「我在听」<br>
-> 　　是他说完以后，等我开口的那几秒钟。
+> 后来我把那段录音又听了一遍，才明白自己舍不得删掉的，是<br>
+> 　　他的声音<br>
+> 　　他说的那句「我在听」<br>
+> 　　他说完以后，等我开口的那几秒钟。
 
-Begin a sentence. When you want to say part of it a second way, keep both. A fork can hold a verb, a qualification, or the rest of a thought.
+《那段录音》是 ChatGPT 为叠言写的虚构口述。作品收录 22 个例子，包含现场答问、手稿修订、诗文异读、并列描写和原创句子。点左下角署名可以看原句和出处。
 
-## 试一下
+## 在一个词下面继续写
 
-点一次 **新写**，在空白处写一句话。选中其中一段，点 **在此分叉** 或按 Option / Alt + Enter。写下另一个版本，回车。已放下的文字可双击编辑。拖到哪里，就停在哪里。靠近只决定归入哪一组。按住 Shift 点空白处可另起一组。**排齐** 只在开启时生效。
+打开[记者会答问](https://yuhangchill.github.io/elseword/?v=0.3.0#scope)，点 **why**，输入 `for which`。比原词宽出的部分会把后文推开。再点 **not**，输入 `never`。这个词落在另一处分叉之前，后面的 **why** 留在原位。这两个试写都是读者加的。
 
-也可以在 **文本** 里粘贴口述或使用系统听写。**试拆改口** 从「或者说」等提示寻找可能的分界，**试拆并列** 比较相邻分句重复的开头。确认前可以手动改方括号。比如 `我以为我在等[一个人|一句让我留下的话]。`
+- 点空白处，光标落在哪里，就从哪里开始。回车或离开输入框会落字。按 Esc 可放弃还在输入的内容。已经写下的词可以拖动、接写，不能覆盖或擦掉。
+- 空白处的新说法会归入最近的一组。按住 Shift 点击可另起一组。草稿里的「排齐」临时收紧行距和位置，再点一次恢复手动摆放。
+- 「文本」另开一份草稿，可以用系统听写、粘贴口述或选中几个词分叉。试试 `我以为我在等[一个人|一句让我留下的话]。` 「试拆改口」和「试拆并列」会提出一个切分，确认前可以调整。
+- 落字时略去连续的「呃呃」「然后然后」等气口。「原句」保留最初的口述。「叠写」可以把一条读法压合成一句。
+- 在[雨刚停](https://yuhangchill.github.io/elseword/?v=0.3.0#rain)切到 3D，拖动旋转、点击分叉聚焦，再悬停看数字。「附近的词」中的十字能调整权重，点候选看放回句子里的读法。
 
-打开 [雨刚停](https://yuhangchill.github.io/elseword/#rain)。切到 **3D**，拖动旋转，点叉点，再打开 **附近的词**。拖十字改变权重，点候选看整句话，决定是否加入。试试 [里斯的测量问题](https://yuhangchill.github.io/elseword/#speed) 和 [约翰逊的限定词](https://yuhangchill.github.io/elseword/#scope)。点署名看出处。
+[里斯的英文演讲](https://yuhangchill.github.io/elseword/?v=0.3.0#speed)把共同的问法放在前面。[中文译例](https://yuhangchill.github.io/elseword/?v=0.3.0#speed-zh)把「得有多快」留在分支的后面。[《醉翁亭记》](https://yuhangchill.github.io/elseword/?v=0.3.0#seasons)里，四幅景象接回同一个句尾。
 
 ## Try it in English
 
-[Start here](https://yuhangchill.github.io/elseword/#tomorrow). Click **New** and type anywhere. Select part of the sentence and choose **Branch here**. Write another reading and press Enter. Double-click to edit, erase to remove, drag to place. Shift-click starts a separate group. **Arrange** temporarily aligns the writing.
+Click **New** and type anywhere. Press Enter, then click one word to write a second reading beneath it. The original stays on the page. Drag to place words freely. Shift-click starts a separate group. **Arrange** previews a compact layout. **Text** opens a separate draft for dictation or longer phrases.
 
-**Text** accepts dictation or an explicit span such as `When you asked why I was still standing by the door, I wanted [to stay|to leave|you to ask me to stay].` Inspect the proposed boundaries before opening a transcript on the canvas. Pressing a reading forward in **Layer** leaves the others intact.
+Try [The platform](https://yuhangchill.github.io/elseword/?v=0.3.0#station) and [Only one reason?](https://yuhangchill.github.io/elseword/?v=0.3.0#scope). **Line** keeps the original transcript. **Layer** brings a reading together. In **3D**, click a fork before hovering for vector coordinates. The 3 × 4 readout shows the first 12 signed values of a 384-dimensional vector.
 
 | Shortcut | Action |
 | --- | --- |
-| 1 / 2 / 3 / 4 | Original line, free placement, 3D, layering |
+| 1 / 2 / 3 / 4 | Original line, 2D, 3D, layering |
 | F / W | Switch serif and sans serif / write on a blank page |
-| Option or Alt + Enter | Write a second version of the selected span |
 | Left / right arrows | Previous or next example |
 | Arrow keys in the blend | Move the cross |
-| Esc | Leave the current view or cancel inline editing |
-| Cmd or Ctrl + Z | Undo a canvas edit. Add Shift to redo |
+| Esc | Leave the current view or cancel an unfinished entry |
+| Cmd or Ctrl + Z | Undo a placement. Add Shift to redo. Committing words starts a new placement history. |
 
 ## Run
 
-Use Node 24 and npm. Run `npm ci`, `npm test`, and `npm run dev` from the repository. `npm run build` emits a static site in `dist/` with relative asset URLs. Serve it over HTTP. The film is a separate [release asset](https://github.com/yuhangchill/elseword/releases/tag/v0.2.0). Put it at `public/elseword.mp4` before building or render it locally.
+Use Node 24 and npm. Run `npm ci`, `npm test`, and `npm run dev` from the repository. `ELSEWORD_STRESS=1 npm test` also tries a new reading at every word in every example, in both typefaces at 13 viewport sizes. `npm run build` emits a static site in `dist/` with relative asset URLs. Serve it over HTTP. The film is a separate [release asset](https://github.com/yuhangchill/elseword/releases/tag/v0.3.0). Put it at `public/elseword.mp4` before building or render it locally.
 
-The page accepts typed or pasted text and operating-system dictation. It has no microphone service. The suggestions in [revision.ts](src/revision.ts) use local patterns for Mandarin and English, with at most one automated split per pass. They can misread a clause. You can always choose the span yourself. Text already omitted by a dictation engine cannot be recovered.
+The page accepts typed or pasted text and operating-system dictation. It has no microphone service. The suggestions in [revision.ts](src/revision.ts) use local patterns for Mandarin, English and a limited set of French cues, with at most one automated split per pass. They can misread a clause. You can always choose the span yourself. Text already omitted by a dictation engine cannot be recovered.
 
 ## Meaning and placement
 
@@ -53,7 +56,7 @@ New strings can use optional browser inference. Loading it fetches public model 
 node --experimental-strip-types scripts/encode.mjs
 node --experimental-strip-types scripts/inspect.mjs
 node --experimental-strip-types film/render.mjs sheet sheet.jpg
-node --experimental-strip-types film/render.mjs video picture.mp4 15
+node --experimental-strip-types film/render.mjs video picture.mp4 14
 python3 film/sound.py sound.wav
 ffmpeg -i picture.mp4 -i sound.wav -c:v copy -af volume=-4dB -c:a aac -b:a 192k -movflags +faststart public/elseword.mp4
 ```

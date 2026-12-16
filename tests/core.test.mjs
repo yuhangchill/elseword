@@ -31,6 +31,7 @@ test('every example can be embedded and has distinct neighbors',()=>{
     assert.ok(Math.abs(Math.hypot(...blend)-1)<1e-5)
     const ranks=closest(blend,bank,shelves[piece.shelf],words)
     assert.ok(ranks.length>0)
+    assert.equal(ranks.length,new Set(ranks.map(r=>r.word)).size)
     assert.ok(ranks.every((r,i)=>!words.includes(r.word)&&(!i||r.score<=ranks[i-1].score)))
   }
 })

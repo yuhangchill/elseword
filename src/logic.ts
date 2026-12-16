@@ -16,7 +16,8 @@ export function cleanBreaths(input:string){
       return '\uE000'+(quotations.length-1)+'\uE001'
     })
     .replace(/(^|[\s，。！？、,!?；：…]|(?<=[\u3400-\u9fff]))(?:然后[\s，、,。…]*){2,}/gu, '$1')
-    .replace(/(?:呃[\s，、,…]*|嗯[\s，、,…]*|额[，、,…]*){2,}/gu,'')
+    .replace(/(?:[呃嗯][\s，、,…]*){2,}/gu,'')
+    .replace(/(^|[\s，、,；。！？：…])(?:额[\s，、,…]*){2,}(?=$|[\s，、,…]|(?<=[\s，、,…]))/gu,'$1')
     .replace(/(^|[\s，、,；。！？：…])呃(?:[\s，、,…]+|$)/gu,'$1')
     .replace(/(^|,\s*|\s)(?:(?:u+h+|u+m+|e+rm+|u+hm+)\b[\s,…]*)+/gi,(_,a:string)=>a?' ':'')
     .replace(/(^|\s)(?:and\s+then[,\s]+){2,}/gi,'$1')
@@ -78,7 +79,7 @@ export function dot(a:Vec,b:Vec){
 }
 export function closest(query:Vec,bank:Map<string,Vec>,keys:string[],skip:string[]){
   const excluded=new Set(skip.map(s=>s.toLowerCase()))
-  return keys.filter(k=>!excluded.has(k.toLowerCase())&&bank.has(k))
+  return [...new Set(keys)].filter(k=>!excluded.has(k.toLowerCase())&&bank.has(k))
     .map(word=>({word,score:dot(query,bank.get(word)!)})).sort((a,b)=>b.score-a.score)
 }
 export function blendPoint(points:XY[],weights:number[]){

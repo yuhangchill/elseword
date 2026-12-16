@@ -1,18 +1,21 @@
 import {clamp,lerp} from './logic.ts'
-import type {Phrase, XY, Vec} from './logic.ts'
-import {tokenize} from './model.ts'
+import type {Phrase,XY,Vec} from './logic.ts'
+
 export type Ctx=CanvasRenderingContext2D
+// Offsets refer to the source string in UTF-16, the same convention as DOM selection.
+export type Run=XY & {text:string,start:number,end:number,w:number,angle?:number,k?:number,cut?:number}
 export type Glyph=XY & {
-  id:string, text:string, w:number, h:number, size:number, alpha:number, italic:boolean,
-  slot:number, index:number, lines:string[], blur?:number, reveal?:number
+  id:string,text:string,w:number,h:number,size:number,alpha:number,italic:boolean,
+  slot:number,index:number,lines:string[],runs:Run[],reveal?:number,start?:number,end?:number
 }
 export type Layout={glyphs:Glyph[]}
-export const pointSize=(W:number,H:number)=>clamp(Math.min(W*.01475,H*.027),16,29)
+export const pointSize=(W:number,H:number)=>.8*clamp(Math.min(W*.01475,H*.027),16,29)
+export const leading=1.32
 export const color=(alpha:number)=>`rgba(248,248,246,${clamp(alpha)})`
 export const PI=Math.PI
 export const ease=(t:number)=>{t=clamp(t);return t*t*(3-2*t)}
 export function coord(a:XY,b:XY,t:number){return {x:lerp(a.x,b.x,t),y:lerp(a.y,b.y,t)}}
-export const han=(s:string)=>/[\u3400-\u9fff\u3000-\u303f]/u.test(s)
+export const han=(s:string)=>/[\p{Script=Han}\u3000-\u303f\uff01-\uff60]/u.test(s)
 let sans=true
 export const isSans=()=>sans
 export const chooseFace=(value:boolean)=>{sans=value}
@@ -26,148 +29,225 @@ export function measure(c:Ctx,t:string,font:string){
   return c.measureText(t).width
 }
 export function label(c:Ctx,s:string,x:number,y:number,size:number,alpha=1,italic=false,progress=1){
-  c.font=face(size,italic&&!han(s));c.textAlign='center';c.textBaseline='alphabetic'
   if(progress<=0)return
+  c.font=face(size,italic&&!han(s));c.textAlign='center';c.textBaseline='alphabetic'
   c.fillStyle=color(alpha)
   if(progress<1){
-    const width=c.measureText(s).width
-    const softness=Math.min(size*2.8,Math.max(size,width*.27))
-    const u=x-width/2-softness+progress*(width+softness)
-    const ink=c.createLinearGradient(u,0,u+softness,0)
-    ink.addColorStop(0,color(alpha));ink.addColorStop(1,color(0))
-    c.fillStyle=ink
+    const w=c.measureText(s).width
+    c.save();c.beginPath();c.rect(x-w/2-size*.12,y-size,w*progress+size*.12,size*2);c.clip()
   }
   c.fillText(s,x,y+size*(han(s)?.34:sans?.292:.306))
+  if(progress<1)c.restore()
 }
 export function dot(c:Ctx,x:number,y:number,r:number,a=1){
   c.beginPath();c.arc(x,y,Math.max(.01,r),0,2*PI);c.fillStyle=color(a);c.fill()
 }
-export function wrap(c:Ctx,t:string,max:number,font:string){
-  c.font=font
-  if(c.measureText(t).width<=max)return [t]
-  const words=t.match(/[\u3400-\u9fff][，。！？…、：；」）”]*|[^\s\u3400-\u9fff]+|\s+/gu)??[]
-  const parts:string[]=[]
-  for(const w of words){
-    if(c.measureText(w).width>max)parts.push(...w)
-    else parts.push(w)
-  }
-  const lines:string[]=[],widths=[0],ends=[0]
-  let current=''
-  for(const p of parts){
-    ends.push(ends.at(-1)!+p.length)
-    widths.push(widths.at(-1)!+c.measureText(p).width)
-    if(current&&c.measureText(current+p).width>max){
-      lines.push(current.trim());current=''
-    }
-    current+=current?p:p.trimStart()
-  }
-  if(current.trim())lines.push(current.trim())
-  if(lines.length<=1||lines.length>7)return lines
-  const ideal=widths.at(-1)!/lines.length
-  if(ideal<1)return lines
-  const score:number[]=Array(parts.length+1).fill(Infinity),from=score.slice()
-  score[0]=0
-  for(let i=1;i<=parts.length;i++){
-    if(!parts[i-1].trim())continue
-    for(let j=i-1;j>=0;j--){
-      const size=widths[i]-widths[j+Number(!parts[j].trim())]
-      if(size>max+.01&&j<i-1)break
-      if(!Number.isFinite(score[j]))continue
-      const phrase=t.slice(ends[j],ends[i]).trim()
-      if(/^[，。！？：；、.,!?)]/.test(phrase)||/[「“(（]$/.test(phrase))continue
-      const penalty=i<parts.length&&/[，。？！：；、,.:;!?]$/.test(phrase)?0:.19
-      const cost=score[j]+1.42+((size-ideal)/ideal)**2+penalty
-      if(cost<score[i]){from[i]=j;score[i]=cost}
-    }
-  }
+const wordSegmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('zh',{granularity:'word'}):null
+const characters=typeof Intl.Segmenter==='function'?new Intl.Segmenter('zh',{granularity:'grapheme'}):null
+function units(t:string){
+  const words=wordSegmenter?Array.from(wordSegmenter.segment(t),p=>p.segment):
+    t.match(/[\p{Script=Han}]|[\p{L}\p{M}\p{N}’'-]+|\s+|./gu)??[]
   const result:string[]=[]
-  for(let i=parts.length;i>0;){
-    const j=from[i]
-    if(!Number.isFinite(j))return lines
-    result.unshift(t.slice(ends[j],ends[i]).trim());i=j
+  for(const w of words){
+    if(result.length&&(/^[，。！、？：；」）”’》〉….,!?:;)\]]/u.test(w)||/[「“‘(（《〈]$/u.test(result.at(-1)!)))result[result.length-1]+=w
+    else result.push(w)
   }
   return result
 }
-export function glyph(c:Ctx,t:string,x:number,y:number,sz:number,id:string,slot=-1,index=-1,max=Infinity):Glyph{
-  const italic=slot>=0&&!han(t)
-  const font=face(sz,italic),lines=wrap(c,t,max,font)
-  return {text:t,id,slot,index,x,y,w:Math.max(...lines.map(l=>measure(c,l,font)),1),h:sz*(1.08+(lines.length-1)*1.42),
-    alpha:1,size:sz,italic,lines}
-}
-export function lineLayout(c:Ctx,phrase:Phrase,line:string,W:number,H:number):Layout{
-  const glyphs:Glyph[]=[],used=new Set<string>()
-  let fs=pointSize(W,H)
-  let lines:string[]=[]
-  for(let i=0;i<30;i++){
-    lines=wrap(c,line,W*.845,face(fs))
-    if(lines.length*fs*1.28<H*.8)break
-    fs*=.91
-  }
-  const candidates=phrase.slots.flatMap((opts,s)=>opts.map((text,i)=>({text,id:`w${s}-${i}`,s,i})))
-  phrase.chunks.forEach((ch,j)=>{if(ch.text)candidates.push({text:ch.text.replace(/[。,.，]$/,''),id:`s${j}`,s:-1,i:-1})})
-  candidates.sort((a,b)=>b.text.length-a.text.length)
-  for(let r=0;r<lines.length;r++){
-    const parts=[]
-    let str=lines[r],j=0
-    while(str){
-      const match=candidates.find(m=>m.text&&str.toLowerCase().startsWith(m.text.toLowerCase())&&!used.has(m.id)&&
-          (!/^[a-z]+$/i.test(m.text)||!/^[a-z]/i.test(str.slice(m.text.length))))
-      const t=match?str.slice(0,match.text.length):str.match(/^(?:[A-Za-zÀ-ž'’-]+|\s+|呃+|然后(?:然后)+|.)/u)?.[0]||str[0]
-      const g=glyph(c,t,0,H/2+(r-(lines.length-1)/2)*fs*1.32,fs,match?.id??`l${r}-${j}-${t}`,match?.s,match?.i)
-      if(/^(?:um|uh|erm|呃+|然后(?:然后)+)$/i.test(t))g.alpha=.36
-      parts.push(g);used.add(g.id)
-      str=str.slice(t.length);j++
+// A single stable measure. Prefer a complete clause near the margin, never balance
+// every short clause into two half lines. Only a word wider than the page can break.
+export function wrap(c:Ctx,t:string,max:number,font:string){
+  c.font=font
+  if(!Number.isFinite(max)||c.measureText(t).width<=max+.05)return [t]
+  max=Math.max(max,1)
+  const chunks=units(t).flatMap(w=>c.measureText(w).width<=max?w:
+    characters?Array.from(characters.segment(w),a=>a.segment):Array.from(w))
+  const lines:string[]=[]
+  for(let i=0;i<chunks.length;){
+    let j=i,last=-1
+    let line=''
+    while(j<chunks.length){
+      const next=line+chunks[j]
+      const width=c.measureText(next.trimEnd()).width
+      if(width>max+.05&&j>i)break
+      if(width>max*.52&&/[，。！、？：；」）”》.,!?:;]$/u.test(next))last=j+1
+      line=next;j++
     }
-    let x=(W-parts.reduce((sum,g)=>sum+g.w,0))*.5
-    for(const g of parts){g.x=x+g.w*.5;x+=g.w;if(g.text.trim())glyphs.push(g)}
+    if(j<chunks.length&&last>i)j=last
+    else if(j<chunks.length&&j>i+1){
+      // A one-word orphan has no useful rhythm. Bring a short constituent
+      // with it, without changing the number of lines.
+      while(j>i+2&&c.measureText(chunks.slice(j).join('').trim()).width<max*.26&&
+          c.measureText(chunks.slice(j-1).join('').trim()).width<=max)j--
+    }
+    const piece=chunks.slice(i,j).join('').trim()
+    if(piece)lines.push(piece)
+    i=j
+    while(i<chunks.length&&!chunks[i].trim())i++
   }
-  return {glyphs}
+  return lines.length?lines:[t]
+}
+export function glyph(c:Ctx,t:string,x:number,y:number,sz:number,id:string,slot=-1,index=-1,max=Infinity,turn?:number):Glyph{
+  const italic=slot>=0&&!han(t)
+  const font=face(sz,italic)
+  const lines=turn&&turn<t.length?[...wrap(c,t.slice(0,turn).trim(),max,font),...wrap(c,t.slice(turn).trim(),max,font)]:wrap(c,t,max,font)
+  const w=Math.max(...lines.map(l=>measure(c,l,font)),.01)
+  const runs:Run[]=[]
+  let offset=0
+  for(const [i,line] of lines.entries()){
+    const from=t.indexOf(line,offset)
+    const dy=(i-(lines.length-1)/2)*sz*leading
+    // Keep a Latin word together so kerning and ligatures survive the projection.
+    const words=wordSegmenter?Array.from(wordSegmenter.segment(line),p=>p.segment):
+      line.match(/[\p{Script=Han}]|[\p{L}\p{M}\p{N}’'-]+|\s+|./gu)??[]
+    let j=0,a=0
+    for(const word of words){
+      const end=j+word.length
+      const b=c.measureText(line.slice(0,end)).width
+      if(word.trim())runs.push({text:word,x:(a+b-w)/2,y:dy,w:b-a,start:from+j,end:from+end})
+      j=end;a=b
+    }
+    offset=from+line.length
+  }
+  return {text:t,id,slot,index,x,y,w,h:sz*(1.055+(lines.length-1)*leading),alpha:1,size:sz,italic,lines,runs}
+}
+export function lineLayout(c:Ctx,_phrase:Phrase,line:string,W:number,H:number,left?:number):Layout{
+  if(!line)return {glyphs:[]}
+  const size=pointSize(W,H)
+  const start=left===undefined?W*.065:clamp(left,W*.04,W*.35)
+  const measureTo=W-W*.044-start
+  const g=glyph(c,line,0,H*.48,size,'transcript',-1,-1,measureTo)
+  g.x=left===undefined?W/2:start+g.w/2
+  return {glyphs:[g]}
 }
 export function drawGlyph(c:Ctx,g:Glyph,strength=0,scale=1){
-  const opacity=clamp(g.alpha+(strength>0?strength*.22:strength*g.alpha*.66))
-  if(opacity<.001)return
-  c.save()
-  c.translate(g.x,g.y)
+  const progress=g.reveal??1
+  if(progress<=0||g.alpha<=0)return
+  c.save();c.translate(g.x,g.y)
   if(scale!==1)c.scale(scale,scale)
-  if(g.blur&&g.blur>.12)c.filter=`blur(${g.blur.toFixed(2)}px)`
-  g.lines.forEach((l,i)=>label(c,l,0,(i-(g.lines.length-1)*.5)*g.size*1.42,g.size,opacity,g.italic,clamp((g.reveal??1)*g.lines.length-i)))
+  c.font=face(g.size,g.italic)
+  c.textAlign='center';c.textBaseline='alphabetic'
+  c.fillStyle=color(g.alpha+strength*.22)
+  const rise=g.size*(han(g.text)?.34:sans?.292:.306)
+  const length=g.runs.reduce((sum,r)=>sum+r.w,0)
+  let remaining=length*progress
+  for(const r of g.runs){
+    if(remaining<=0)break
+    const cut=Math.min(1,r.cut??1,progress===1?1:remaining/Math.max(.01,r.w))
+    remaining-=r.w
+    if(cut<=0)continue
+    if(!r.angle&&(!r.k||r.k===1)&&cut===1)c.fillText(r.text,r.x,r.y+rise)
+    else{
+      c.save();c.translate(r.x,r.y)
+      if(r.angle)c.rotate(r.angle)
+      if(r.k)c.scale(r.k,r.k)
+      if(cut<1){
+        c.beginPath();c.rect(-r.w/2-g.size*.16,-g.size,r.w*cut+g.size*.16,2*g.size);c.clip()
+      }
+      c.fillText(r.text,0,rise);c.restore()
+    }
+  }
   c.restore()
+}
+// An occurrence has an identity inside its source, even if a word repeats. Keep
+// those pairs first. For a transcript or a newly split span, align the remaining
+// words in reading order. A repeated cue cannot steal a later word's destination.
+type Unit={g:Glyph,r:Run,key:string}
+function indexRuns(layout:Layout):Unit[]{
+  return layout.glyphs.flatMap(g=>g.runs.map(r=>({g,r,key:g.id+'@'+r.start+' '+r.text})))
+}
+function match(from:Layout,to:Layout){
+  const old=indexRuns(from),next=indexRuns(to)
+  const used=new Set<Run>(),pairs=new Map<Run,Unit>()
+  const byId=new Map(old.map(a=>[a.key,a]))
+  const join=(a:Unit,b:Unit)=>{pairs.set(b.r,a);used.add(a.r)}
+  for(const b of next){
+    const a=byId.get(b.key)
+    if(a&&!used.has(a.r))join(a,b)
+  }
+  const a=old.filter(u=>!used.has(u.r)),b=next.filter(u=>!pairs.has(u.r))
+  const m=a.length,n=b.length
+  if(m*n<1_200_000&&m&&n){
+    const same=(i:number,j:number)=>a[i].r.text.toLowerCase()===b[j].r.text.toLowerCase()
+    const count=Array.from({length:m+1},()=>new Uint16Array(n+1))
+    for(let i=m-1;i>=0;i--)for(let j=n-1;j>=0;j--)
+      count[i][j]=same(i,j)?1+count[i+1][j+1]:Math.max(count[i+1][j],count[i][j+1])
+    for(let i=0,j=0;i<m&&j<n;){
+      if(same(i,j))join(a[i++],b[j++])
+      else if(count[i+1][j]>=count[i][j+1])i++
+      else j++
+    }
+  }
+  return {used,pairs}
+}
+export function motion(from:Layout,to:Layout){
+  const {used,pairs}=match(from,to)
+  const prev=new Map(from.glyphs.map(g=>[g.id,g]))
+  const rest=from.glyphs.map(g=>({...g,id:'out/'+g.id,runs:g.runs.filter(r=>!used.has(r))})).filter(g=>g.runs.length)
+  const enter=new Map<Run,[number,number]>()
+  for(const b of to.glyphs){
+    const newRuns=b.runs.filter(r=>!pairs.has(r))
+    const width=newRuns.reduce((w,r)=>w+r.w,0)
+    let x=0
+    for(const r of newRuns){enter.set(r,[x,width]);x+=r.w}
+  }
+  return (t:number):Layout=>{
+    if(t<=0)return from
+    if(t>=1)return to
+    const glyphs=to.glyphs.map(b=>{
+      const a=prev.get(b.id)??b
+      const x=lerp(a.x,b.x,t),y=lerp(a.y,b.y,t)
+      const size=lerp(a.size,b.size,t)
+      const runs=b.runs.map(r=>{
+        const pair=pairs.get(r)
+        if(!pair){
+          const [x,width]=enter.get(r)!
+          const revealed=clamp((t-.33)/.65)*width
+          return {...r,cut:clamp((revealed-x)/Math.max(.001,r.w))*(r.cut??1)}
+        }
+        const {g,r:u}=pair
+        return {...r,x:lerp(g.x+u.x,b.x+r.x,t)-x,y:lerp(g.y+u.y,b.y+r.y,t)-y,
+          k:lerp((u.k??1)*g.size,(r.k??1)*b.size,t)/size,angle:lerp(u.angle??0,r.angle??0,t),
+          cut:lerp(u.cut??1,r.cut??1,t)}
+      })
+      return {...b,x,y,size,runs,w:lerp(a.w,b.w,t),h:lerp(a.h,b.h,t)}
+    })
+    if(t<.34)for(const g of rest)glyphs.push({...g,reveal:(g.reveal??1)*clamp(1-t/.34),runs:g.runs.map(r=>({...r,k:r.k??1,angle:r.angle??0,cut:r.cut??1}))})
+    return {glyphs}
+  }
 }
 export function morph(from:Layout,to:Layout,t:number):Layout{
   if(t<=0)return from
   if(t>=1)return to
-  const prev=new Map(from.glyphs.map(g=>[g.id,g])),next=new Map(to.glyphs.map(g=>[g.id,g]))
-  const glyphs:Glyph[]=[]
-  for(const id of new Set([...prev.keys(),...next.keys()])){
-    const a=prev.get(id),b=next.get(id)
-    if(a&&b){
-      const g=t<.5?a:b
-      glyphs.push({...g,...coord(a,b,t),alpha:lerp(a.alpha,b.alpha,t),w:lerp(a.w,b.w,t),h:lerp(a.h,b.h,t),size:lerp(a.size,b.size,t),blur:lerp(a.blur||0,b.blur||0,t)})
-    }else if(a)glyphs.push({...a,y:a.y-15*t,alpha:a.alpha*(1-ease(t*2)),blur:t*5})
-    else if(b)glyphs.push({...b,y:b.y+20*(1-t),alpha:b.alpha*ease(t*2-.85),blur:(1-t)*4})
-  }
-  return {glyphs}
+  return motion(from,to)(t)
 }
-export function fingerprint(c:Ctx,v:Vec,x:number,y:number,w:number,h:number,alpha=1){
-  const bw=w/v.length
-  c.fillStyle=color(alpha*.11);c.fillRect(x,y,w,1)
-  for(let i=0;i<v.length;i++){
-    const value=v[i]
-    c.fillStyle=color(alpha*(.49+Math.abs(value)*4))
-    c.fillRect(x+i*bw,y,Math.max(.62,bw*.62),-value*h*2.65)
-  }
+export function hits(_c:Ctx,g:Glyph){
+  if(g.slot===-2)return [g]
+  return g.runs.map((r,i)=>({...g,id:`${g.id}:${i}`,text:r.text,lines:[r.text],x:g.x+r.x,y:g.y+r.y,
+    w:r.w*(r.k??1),h:g.size*1.055*(r.k??1),start:r.start,end:r.end,runs:[{...r,x:0,y:0}]}))
 }
-export function hits(c:Ctx,g:Glyph){
-  if(g.slot===-2||tokenize(g.text).length<2)return [g]
-  const font=face(g.size,g.italic)
-  return g.lines.flatMap((line,j)=>{
-    const base=g.x-measure(c,line,font)/2
-    const y=g.y+(j-(g.lines.length-1)/2)*g.size*1.42
-    let start=0
-    return tokenize(line).map((word,i)=>{
-      const offset=line.indexOf(word,start);start=offset+word.length
-      const a=measure(c,line.slice(0,offset),font),b=measure(c,line.slice(0,start),font)
-      return {...g,text:word,lines:[word],y,x:base+(a+b)/2,w:b-a,h:g.size*1.08,id:`${g.id}:${j}:${i}`}
-    })
-  })
+export function hitWord(g:Glyph,p:XY,pad=4){
+  let at:Run|undefined,best=Infinity
+  for(const r of g.runs){
+    const dx=p.x-g.x-r.x,dy=p.y-g.y-r.y
+    const a=r.angle??0,k=r.k??1
+    const x=Math.abs(dx*Math.cos(a)+dy*Math.sin(a)),y=Math.abs(dy*Math.cos(a)-dx*Math.sin(a))
+    const dist=Math.max(0,x-r.w*k*.5)**2+y*y
+    if(dist<best&&x<=r.w*k*.5+pad&&y<=g.size*k*.53+pad){best=dist;at=r}
+  }
+  return at
+}
+// Ordered samples from the actual embedding. The row number is the first dimension.
+export function matrix(c:Ctx,v:Vec,x:number,y:number,scale=1,rows=3,cols=4){
+  c.font=mono(8.5*scale);c.textAlign='left';c.textBaseline='top'
+  for(let r=0;r<rows;r++){
+    const base=r*cols
+    if(base>=v.length)break
+    c.fillStyle=color(.47);c.fillText(String(base).padStart(3,'0'),x,y+r*10.5*scale)
+    for(let j=0;j<cols&&base+j<v.length;j++){
+      const n=v[base+j]
+      c.fillStyle=color(.69+Math.min(.31,Math.abs(n)*2.5))
+      c.fillText((n<0?'−':'+')+Math.abs(n).toFixed(4),x+(22+j*43)*scale,y+r*10.5*scale)
+    }
+  }
 }

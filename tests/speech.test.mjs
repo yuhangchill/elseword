@@ -25,8 +25,8 @@ test('a speaker can pick up at the verb after a full subject',()=>{
   const pairs=[
     ['呃，呃，我以为我在等一个人，或者更准确地说，等一句让我留下的话。','我以为我在等[一个人|一句让我留下的话]。'],
     ['窗边的那个人一直在看一张照片，或者说，看一段他没赶上的日子。','窗边的那个人一直在看[一张照片|一段他没赶上的日子]。'],
-    ['我想要的是一段时间，更准确地说，是一段不会被打扰的时间。','我想要的[是一段时间|是一段不会被打扰的时间]。'],
-    ['她在信里找一个答案，或者说，找一个肯听她说话的人。','她在信里找[一个答案|一个肯听她说话的人]。'],
+    ['我想要的是一段时间，更准确地说，是一段不会被打扰的时间。','我想要的是一段[时间|不会被打扰的时间]。'],
+    ['她在信里找一个答案，或者说，找一个肯听她说话的人。','她在信里找一个[答案|肯听她说话的人]。'],
     ['这个房间听起来很空，或者说，很安静。','这个房间听起来很[空|安静]。'],
     ['The room felt cold, or rather, empty.','The room felt [cold|empty].']
   ]
@@ -48,7 +48,7 @@ test('a repeated frame can be a deliberate parallel, with no explicit repair cue
 })
 
 test('only conservative filler patterns are removed',()=>{
-  for(const line of ['他说「呃呃」然后笑了。','我说，嗯。','我很、很想听。','I said “um, um” twice.','再看一看，然后记下来。','然后他换了一个说法。','想念，牵挂，或者说，惦记。','We will, we will remember.'])assert.equal(cleanBreaths(line),line)
+  for(const line of ['他说「呃呃」然后笑了。','我说，嗯。','我很、很想听。','余额，额度和税额都没变。','名额，额外的名额。','I said “um, um” twice.','再看一看，然后记下来。','然后他换了一个说法。','想念，牵挂，或者说，惦记。','We will, we will remember.'])assert.equal(cleanBreaths(line),line)
   assert.equal(cleanBreaths('然后，然后，嗯嗯，雨停了。'),'雨停了。')
   assert.equal(cleanBreaths('It felt, uh, um, like rain.'),'It felt like rain.')
 })
@@ -62,4 +62,18 @@ test('select an arbitrary constituent while preserving surrounding whitespace an
 })
 test('reject nested, incomplete, duplicate or malformed alternatives',()=>{
   for(const line of ['[a|[b|c]]','[a|]','[a|a]','[a|b','[]','[a|b|c|d|e|f]','[a|b][c|d][e|f][g|h]'])assert.throws(()=>parsePhrase(line))
+})
+
+test('Chinese shared tails, English resumed frames and literal short refusals',async()=>{
+  const {translatedRate}=await import('../src/pieces.ts')
+  const {compactScript}=await import('../src/shared.ts')
+  const p=suggestRepair(translatedRate.line)
+  assert.equal(p.script,translatedRate.script)
+  assert.equal(p.script.split('得有多快').length,2)
+  assert.equal(compactScript('测量[宇宙膨胀得有多快|它的膨胀速度减慢得有多快]。'),'测量[宇宙膨胀|它的膨胀速度减慢]得有多快。')
+  assert.equal(compactScript('a government [of the people|by the people|for the people].'),'a government [of|by|for] the people.')
+  assert.equal(compactScript('I heard [the sound of the rain|the echo of the rain].'),'I heard the [sound|echo] of the rain.')
+  assert.equal(compactScript('[一个人|一句话]'),'[一个人|一句话]')
+  assert.equal(compactScript('[the reason|the sole reason]'),'[the reason|the sole reason]')
+  for(const raw of ['不，不是那天。','嗯，我有点担心。','我，我可能记错了。','No, no, I mean it.','“um, um”','嗯。'])assert.equal(cleanBreaths(raw),raw)
 })

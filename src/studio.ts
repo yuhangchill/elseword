@@ -1,20 +1,29 @@
 import {branchSelection,isProse,suggestRepair} from './revision.ts'
+import {compactScript} from './shared.ts'
 import {parsePhrase,cleanBreaths,flatten} from './logic.ts'
 import {el,get,set,safe,icon,all,toast,download} from './ui.ts'
 import type {Stage} from './stage.ts'
 import type {Placed} from './plane.ts'
+import {sourceOf} from './pieces.ts'
 import type {Piece} from './pieces.ts'
-export function personal(script:string,line=flatten(script),board?:Placed[]):Piece{
-  return {board,id:'draft',title:['My writing','我的句子'],author:'',type:['Local draft','本机草稿'],script,line,shelf:'all',
+export function personal(script:string,line=flatten(script),board?:Placed[],selection?:number[],sourceId?:string):Piece{
+  return {board,selection,sourceId,id:'draft',title:['My writing','我的句子'],author:'',type:['Local draft','本机草稿'],script,line,shelf:'all',
     note:['This copy lives in this browser. You can return to an earlier version from the text editor.','这份草稿保存在当前浏览器内。打开“文本”可调出之前的版本。']}
 }
-type Version={script:string,line:string,date:string,board?:Placed[]}
+type Version={script:string,line:string,date:string,board?:Placed[],selection?:number[],sourceId?:string}
 export function validBoard(data:unknown):data is Placed[]{
   if(!Array.isArray(data)||data.length>5000)return false
   const seen=new Set<string>(),counts=new Map<number,number>()
   for(const n of data){
     if(!n||typeof n.id!=='string'||seen.has(n.id)||typeof n.text!=='string'||!n.text.trim()||n.text.length>4096||
       ![n.x,n.y].every(v=>Number.isFinite(v)&&v>=0&&v<=1)||!Number.isInteger(n.slot)||n.slot< -1||n.slot>counts.size)return false
+    if(n.frame!==undefined&&(!Array.isArray(n.frame)||n.frame.length!==3||!n.frame.slice(0,2).every(Number.isFinite)||typeof n.frame[2]!=='boolean'))return false
+    if(n.turn!==undefined&&(!Number.isInteger(n.turn)||n.turn<0||n.turn>n.text.length))return false
+    if(n.span!==undefined&&(!Number.isFinite(n.span)||n.span<=0||n.span>1))return false
+    if(n.join!==undefined&&(typeof n.join!=='string'||!/^[\s]*$/u.test(n.join)))return false
+    if(n.within&&(!Array.isArray(n.within)||n.within.length!==2||!n.within.every(Number.isInteger)||
+      n.within[0]<0||n.within[1]<=n.within[0]||!data.some(p=>p?.id===n.parent&&typeof p.text==='string'&&p.text.length>=n.within[1])))return false
+    if(n.gaps&&(!Array.isArray(n.gaps)||!n.gaps.every((p:unknown)=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite))))return false
     if(n.slot>=0){
       if(n.index!==(counts.get(n.slot)??0))return false
       counts.set(n.slot,n.index+1)
@@ -27,12 +36,12 @@ export function versions():Version[]{
   try{
     const d=JSON.parse(get('history'))
     if(!Array.isArray(d))return []
-    return d.filter(x=>typeof x?.script==='string'&&typeof x.line==='string'&&typeof x.date==='string'&&(!x.board||validBoard(x.board)))
+    return d.filter(x=>(x?.selection===undefined||(Array.isArray(x.selection)&&x.selection.every(Number.isInteger)))&&typeof x?.script==='string'&&typeof x.line==='string'&&typeof x.date==='string'&&(!x.board||validBoard(x.board)))
   }catch{return []}
 }
 export function remember(p:Piece){
   const prior=versions().filter(v=>v.script!==p.script||v.line!==p.line)
-  return set('history',JSON.stringify([{script:p.script,line:p.line,board:p.board,date:new Date().toISOString()},...prior].slice(0,30)))
+  return set('history',JSON.stringify([{script:p.script,line:p.line,board:p.board,selection:p.selection,sourceId:p.sourceId,date:new Date().toISOString()},...prior].slice(0,30)))
 }
 export type Open=(body:string,cls?:string)=>void
 export type Tr=(en:string,zh:string)=>string
@@ -42,10 +51,11 @@ export function writeSheet(s:Stage,t:Tr,open:Open,apply:(p:Piece)=>void,initial?
   let original=active.line
   const unsent=initial?null:get('typing')
   if(unsent)original=get('original')
-  const start=unsent||(initial||active.id==='draft'?active.script:active.line)
+  const start=unsent||(initial?active.script:'')
+  if(!initial&&!unsent)original=''
   open(`<span class="micro">ELSEWORD &nbsp; / &nbsp; ${t('STUDIO','写作')}</span>
     <h2>${t('Where did you change your mind?','从哪儿开始改口？')}</h2>
-    <p>${t('Paste speech or dictate here. Select the part you want to try again, then choose Branch.','在这里粘贴口述，或用系统听写。选中想再说一遍的那一段，点「分叉」，接着写下另一种说法。')}</p>
+    <p>${t('Paste or dictate a new line. Select a phrase and choose Branch. This opens a new copy.','在这里写新的一份。可以粘贴或听写，选中一段后点「分叉」。之前落下的字保留在原稿里。')}</p>
     <div class="row"><code>${t('I wanted [to stay|you to ask me to stay].','我以为我在等[一个人|一句让我留下的话]。')}</code><button id="startFresh">${t('Start fresh','新写一句')}</button></div>
     <textarea id="draft" aria-label="${t('Your words','你的句子')}" maxlength="900" placeholder="${t('Type or paste a transcript…','输入或粘贴口述文字…')}" spellcheck="false"></textarea>
     <div class="row">
@@ -55,8 +65,8 @@ export function writeSheet(s:Stage,t:Tr,open:Open,apply:(p:Piece)=>void,initial?
       <button id="undo">${icon('reset')}${t('Undo','撤销')}</button>
     </div>
     <div id="status" class="status" role="status"></div>
-    <div class="actions"><button class="subtle" id="useCurrent">${t('Use current layout','用当前分叉')}</button>
-    <button class="primary" id="apply">${t('Open on canvas','放到画布上')} ${icon('right')}</button></div>
+    <div class="actions"><button class="subtle" id="useCurrent">${t('Copy current text','复制当前文字')}</button>
+    <button class="primary" id="apply">${t('Open new copy','另开一份')} ${icon('right')}</button></div>
     <details><summary class="help">${t('Saved on this device','保存在本机')} · ${history.length}</summary>
       <button id="reopen" class="help">${t('Open a .json file','打开 .json 文件')} ${icon('up')}</button><input hidden id="loadJSON" type="file" accept=".json,application/json">
       <p>${t('Your last 30 opened drafts stay in this browser. Plain text is never sent to a server.','最近打开的 30 份草稿保存在当前浏览器，文字不上传。')}</p>
@@ -148,7 +158,7 @@ export function writeSheet(s:Stage,t:Tr,open:Open,apply:(p:Piece)=>void,initial?
   all('[data-history]').forEach(b=>b.onclick=()=>{
     const v=history[Number(b.dataset.history)]
     if(v.board){
-      const p=personal(v.script,v.line,v.board)
+      const p=personal(v.script,v.line,v.board,v.selection,v.sourceId)
       remember(p);apply(p);return
     }
     change(v.script,v.line);el<HTMLDialogElement>('#sheet').scrollTop=0
@@ -161,19 +171,20 @@ export function writeSheet(s:Stage,t:Tr,open:Open,apply:(p:Piece)=>void,initial?
       if(!f||f.size>2_000_000)throw Error('size')
       const data=JSON.parse(await f.text())
       if(data.format!=='Elseword/1'||!validBoard(data.board)||typeof data.script!=='string'||typeof data.line!=='string')throw Error('format')
-      const p=personal(data.script,data.line,data.board)
+      const p=personal(data.script,data.line,data.board,Array.isArray(data.selection)&&data.selection.every(Number.isInteger)?data.selection:undefined,typeof data.sourceId==='string'?data.sourceId:undefined)
       remember(p);apply(p)
     }catch{hint.textContent=t('Choose a valid Elseword JSON file.','请选择有效的叠言 JSON 文件。');file.value=''}
   }
   applyBtn.onclick=()=>{
     const txt=area.value.trim()
-    const p=personal(cleanBreaths(txt),original||flatten(txt),txt===active.script?active.board:undefined)
+    const script=compactScript(cleanBreaths(txt))
+    const p=personal(script,original||flatten(txt),script===active.script?active.board:undefined,script===active.script?active.selection:undefined,original===active.line?sourceOf(active)?.id:undefined)
     if(!remember(p))toast(t('Local saving is unavailable','本地保存不可用'))
     set('typing','');set('original','');apply(p)
   }
   render(false)
   area.focus()
-  if(!initial&&!unsent&&active.id!=='draft')area.select()
+
 }
 export function exportSheet(s:Stage,t:Tr,open:Open){
   const line=s.reading
@@ -187,9 +198,11 @@ export function exportSheet(s:Stage,t:Tr,open:Open){
       <button class="primary" id="copy">${t('Copy branches','复制分叉')}</button>
     </div>`)
   const p=s.piece
+  const base=sourceOf(p)
+  const citation=base?(p.id==='draft'?'Based on '+base.title[0]+' · ':'')+base.author:''
   const file='Elseword-'+p.id
-  el('#json').onclick=()=>download(new Blob([JSON.stringify({format:'Elseword/1',script:p.script,line:p.line,board:s.nodes},null,2)],{type:'application/json'}),file+'.json')
-  el('#txt').onclick=()=>download(new Blob([[p.script,line,p.line,p.author,...(p.links??[]).map(([n,u])=>n+' '+u)].join('\n\n')],{type:'text/plain'}),file+'.txt')
+  el('#json').onclick=()=>download(new Blob([JSON.stringify({format:'Elseword/1',script:p.script,line:p.line,board:s.nodes,selection:s.focus,sourceId:base?.id},null,2)],{type:'application/json'}),file+'.json')
+  el('#txt').onclick=()=>download(new Blob([[p.script,line,p.line,citation,...(base?.links??[]).map(([n,u])=>n+' '+u)].join('\n\n')],{type:'text/plain'}),file+'.txt')
   el('#png').onclick=()=>{
     const canvas=document.createElement('canvas')
     canvas.width=s.canvas.width;canvas.height=s.canvas.height

@@ -1,13 +1,13 @@
 import {pipeline, env} from '@huggingface/transformers'
 import {writeFileSync} from 'node:fs'
-import {pieces} from '../src/pieces.ts'
+import {pieces,translatedRate} from '../src/pieces.ts'
 import {parsePhrase} from '../src/logic.ts'
 import {lexicon} from '../src/words.ts'
 import {tokenize, modelId, revision, dimensions} from '../src/model.ts'
 const model=process.argv[2]
 env.allowRemoteModels=!model
 const extract=await pipeline('feature-extraction',model||modelId,{dtype:'q8',revision})
-const terms=[...new Set([...lexicon,...pieces.flatMap(p=>[...parsePhrase(p.script).slots.flat(),...parsePhrase(p.script).chunks.flatMap(x=>x.text?[x.text]:[]),...tokenize(p.script),...tokenize(p.line),
+const terms=[...new Set([...lexicon,...[...pieces,translatedRate].flatMap(p=>[...parsePhrase(p.script).slots.flat(),...parsePhrase(p.script).chunks.flatMap(x=>x.text?[x.text]:[]),...tokenize(p.script),...tokenize(p.line),
   ...(p.line.match(/[\p{Script=Han}]/gu)??[]),
   ...parsePhrase(p.script).slots.flat().flatMap(tokenize)])])]
 const vectors=new Float32Array(terms.length*dimensions)

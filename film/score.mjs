@@ -1,115 +1,88 @@
-// The same glyph, projection, and similarity routines drive the interactive work and the film.
+// Every frame uses the same unwrapped word advances, occurrence matching and
+// projection as the canvas. No wall clock, particle paths or captured screen.
 import {gsap} from 'gsap'
 import {readFileSync} from 'node:fs'
 import {fonts} from './fonts.mjs'
-import {combine,closest,equal,clamp,lerp} from '../src/logic.ts'
-import {chooseFace,face,glyph,drawGlyph,morph,measure,label,color,coord,pointSize} from '../src/ink.ts'
-import {scene,fork,projection,lexemes,vectorTag,influences,exclusions,mixReadout,textLabel,project} from '../src/space.ts'
-import {asPhrase,setup,flat} from '../src/plane.ts'
+import {combine,closest,equal,clamp,lerp,reading} from '../src/logic.ts'
+import {chooseFace,face,glyph,drawGlyph,motion,morph,measure,color,pointSize,lineLayout} from '../src/ink.ts'
+import {scene,projection,lexemes,vectorTag,influences,exclusions,mixReadout,textLabel,project} from '../src/space.ts'
+import {asPhrase,setup,flat,copy} from '../src/plane.ts'
+import {attachWord} from '../src/selection.ts'
 import {indexEmbeddings} from '../src/embeddings.ts'
 import {pieces} from '../src/pieces.ts'
 import {shelves} from '../src/words.ts'
 
 fonts()
-const bank=new Map()
-indexEmbeddings(new Float32Array(readFileSync('public/lexicon.f32').buffer),bank)
+const bank=new Map(),buffer=readFileSync('public/lexicon.f32')
+indexEmbeddings(new Float32Array(buffer.buffer,buffer.byteOffset,buffer.byteLength/4),bank)
 export const W=1920,H=1080,fps=60,duration=60
 const fs=pointSize(W,H)
-const io=gsap.parseEase('power3.inOut'),out=gsap.parseEase('power3.out'),soft=gsap.parseEase('sine.inOut')
-const at=(t,a,b,e=io)=>e(clamp((t-a)/(b-a)))
-const held=(t,a,b,d=.54)=>at(t,a,a+d,soft)*(1-at(t,b-d,b,soft))
+const smooth=gsap.parseEase('power2.inOut'),sine=gsap.parseEase('sine.inOut')
+const at=(t,a,b,e=smooth)=>e(clamp((t-a)/(b-a)))
+const reveal=(t,a,b)=>at(t,a,b,n=>.62*n+.38*sine(n))
 const layout=glyphs=>({glyphs})
-const get=(l,id)=>l.glyphs.find(g=>g.id===id)
-const place=(q,x,y)=>({...q,x,y})
+const left=g=>g.x-g.w/2
 const all=(c,l)=>{for(const g of l.glyphs)drawGlyph(c,g)}
-function compose(c,parts,space=' ',y=H*.49){
-  const glyphs=parts.map(([id,s,slot=-1,i=-1])=>glyph(c,s,0,y,fs,id,slot,i))
-  const gap=measure(c,space,face(fs))
-  let left=(W-glyphs.reduce((sum,g)=>sum+g.w,0)-gap*(glyphs.length-1))*.5
-  for(const item of glyphs){item.x=left+item.w/2;left+=item.w+gap}
-  return layout(glyphs)
-}
-function filmLayout(c,p,coords){
-  const nodes=setup(c,p.script,W,H)
-  if(coords)nodes.forEach((n,i)=>{[n.x,n.y]=coords[i]})
-  return {nodes,...flat(c,nodes,W,H)}
-}
-function caption(c,t,start,end,cn,en){
-  const alpha=held(t,start,end,.57)
-  if(alpha<.001)return
-  c.save()
-  c.globalAlpha*=alpha
-  c.textAlign='left';c.textBaseline='alphabetic'
-  c.fillStyle='#e5e5e5';c.font=face(23);c.fillText(cn,83,H-93+(1-alpha)*8)
-  c.fillStyle='#949494';c.font=face(18.5);c.fillText(en,83,H-60+(1-alpha)*7)
+const credits=[
+  [0,'那段录音   ·   叠言原创，虚构口述','The recording   /   Fictional transcript, Elseword'],
+  [5.8,'他停下来以后，录音里还剩什么？','What did the recording keep after he stopped speaking?'],
+  [11.55,'林登·约翰逊   ·   记者会答问，1965 年 3 月 13 日','Lyndon B. Johnson   /   News conference, 13 March 1965'],
+  [16.22,'他只多说了一个词。','He added a single word.'],
+  [18.72,'试写   ·   点在 why 上，后半句给新写法让出位置。','A variation   /   Click “why” and the words after it make room.'],
+  [21.6,'欧阳修   ·   《醉翁亭记》','Ouyang Xiu   /   The Pavilion of the Old Drunkard'],
+  [26.58,'四季的景象在这里读成同一句。','Four seasons share an ending.'],
+  [29.24,'念家   ·   叠言原创，虚构口述','Homesick   /   Fictional transcript, Elseword'],
+  [33.6,'转动时，沿着字读下去。','Follow the words as the sentence turns.'],
+  [37.85,'在三维聚焦一个分叉，查看词向量。','Focus on a fork in 3D to inspect a word vector.'],
+  [41.44,'三个词之间，还能读到什么？','What other words lie between these three?'],
+  [44.07,'向一个词靠近，就给它更大的分量。','Move closer to give a word more weight.'],
+  [51.94,'把另一种说法带回原句。','Bring a new reading back to the sentence.']
+]
+function note(c,t){
+  const [start,zh,en]=credits.findLast(([time])=>time<=t)
+  const u=at(t,start,start+.38,gsap.parseEase('power2.out'))
+  c.save();c.textAlign='left';c.textBaseline='alphabetic'
+  c.beginPath();c.rect(74,H-111,875*u,70);c.clip()
+  c.fillStyle=color(.85);c.font=face(17);c.fillText(zh,80,H-83)
+  c.fillStyle=color(.54);c.font=face(14.5);c.fillText(en,80,H-57)
   c.restore()
 }
-function arrow(c,p,a,press=0){
-  if(a<=0)return
-  c.save()
-  c.translate(p.x,p.y);c.scale(1.09-.17*press,1.09-.17*press)
-  c.globalAlpha*=a
-  c.fillStyle='#ebebeb';c.strokeStyle='#000';c.lineWidth=1.35
-  c.beginPath();c.moveTo(0,0);c.lineTo(1,21);c.lineTo(6,16);c.lineTo(10,25)
-  c.lineTo(14,23);c.lineTo(10,14);c.lineTo(18,14);c.closePath()
-  c.fill();c.stroke();c.restore()
+function caret(c,x,y){
+  c.fillStyle=color(1)
+  c.beginPath();c.roundRect(x,y-fs*.41,2.2,fs*.82,1);c.fill()
 }
-function caret(c,x,y,a){
-  c.fillStyle=color(a)
-  c.fillRect(x,y-fs*.52,1.65,fs*1.06)
+function phrase(c,id){
+  const piece=pieces.find(p=>p.id===id)
+  const nodes=setup(c,piece.script,W,H)
+  const plane=flat(c,nodes,W,H)
+  const start=left(plane.glyphs[0])
+  const text=s=>lineLayout(c,asPhrase(nodes),s,W,H,start)
+  return {piece,nodes,plane,text}
 }
-function fadeIn(g,p){
-  return {...g,alpha:g.alpha*p,blur:2.5*(1-p),y:g.y+7*(1-p)}
+function take(c,g,t,start,end){
+  const q=reveal(t,start,end)
+  if(q>0)drawGlyph(c,{...g,reveal:q})
 }
-function transfer(a,b,p){
-  const g=p<.5?a:b
-  return {...g,...coord(a,b,p),size:lerp(a.size,b.size,p),alpha:lerp(a.alpha,b.alpha,p)}
-}
-// Every beat is seekable. There is no wall-clock animation or frame capture.
-function cameraScore(){
-  const v={clean:0,turn:0,yaw:-.08,pitch:.016,zoom:1,focus:0,show:0,move:0,join:0}
-  const tl=gsap.timeline({paused:true})
-  const to=(time,duration,values,ease='power3.inOut')=>tl.to(v,{...values,duration,ease},time)
-  to(3.94,1.23,{clean:1})
-  to(33.16,1.17,{turn:1})
-  to(33.07,4.15,{yaw:1.14,pitch:.31},'power2.inOut')
-  to(36.87,3.41,{yaw:.63,pitch:.14,zoom:1.055},'power2.inOut')
-  to(37.7,1.96,{focus:1})
-  to(40.59,1.44,{show:1})
-  to(43.22,1.42,{move:-.48},'power2.inOut')
-  to(46.21,2.24,{move:.46},'power2.inOut')
-  to(49.45,1.6,{move:0},'power2.inOut')
-  to(51.93,1.97,{join:1},'expo.inOut')
-  return t=>{tl.time(Math.max(0,t),true);return v}
-}
-const piece=id=>pieces.find(p=>p.id===id)
-const linear=n=>n
-function say(g,t,start,end){
-  const amount=at(t,start,end,linear)
-  return {...fadeIn(g,at(t,start,start+Math.min(.45,end-start),out)),reveal:amount}
-}
-function type(c,g,t,start){
-  const n=clamp(Math.floor((t-start)*19),0,g.text.length)
-  const text=g.text.slice(0,n),x=g.x-g.w*.5
-  const w=measure(c,text,face(fs))
-  if(t>start-.065&&t<start+g.text.length/19+.16)caret(c,x+w+1,g.y,.79)
-  return {...g,x:x+w/2,text,lines:[text],alpha:+!!text}
+function forkWord(c,stage,word,value){
+  const parent=stage.nodes.find(n=>n.text.startsWith(word))
+  const nodes=copy(stage.nodes)
+  const branch=attachWord(c,nodes,W,H,{id:parent.id,start:0,end:word.length},value)
+  const result=flat(c,nodes,W,H)
+  const ink=result.glyphs.find(g=>g.id===branch.id)
+  const move=motion(stage.plane,layout(result.glyphs.filter(g=>g!==ink)))
+  return {move,ink}
 }
 export function film(c){
   chooseFace(true)
-  const score=cameraScore()
-  const voice=filmLayout(c,piece('voice'))
-  const [lead,answer]=voice.glyphs
-  const raw=compose(c,[['s0',lead.text],['f1','呃，'],['f2','呃，'],['w0-0',answer.text,0,0]],'')
-  const clean=compose(c,[['s0',lead.text],['w0-0',answer.text,0,0]],'')
-  const scope=filmLayout(c,piece('scope'))
-  const restart=compose(c,[['s0','That is not '],['w0-0','the reason',0,0],['cue',', though, or rather, that is not '],
-    ['w0-1','the sole reason',0,1],['s2',' why I should be interested in what they are doing.']],'')
-  const printed=compose(c,[['s0','That is not'],['w0-1','the sole reason',0,1],['s2','why I should be interested in what they are doing.']])
-  const flute=filmLayout(c,piece('flute'))
-  const poem=compose(c,[['s0',get(flute,'s0').text],['w0-0','如怨',0,0],['w0-1','如慕',0,1],['etc','、'],['w0-2','如泣',0,2],['w0-3','如诉',0,3],['s2',get(flute,'s2').text]],'')
-  const home=filmLayout(c,piece('home'),[[.225,.494],[.437,.347],[.509,.518],[.564,.686],[.772,.467]])
-  const wordsAt=[29.22,30.71,31.29,31.85,32.33]
+  const voice=phrase(c,'voice'),scope=phrase(c,'scope'),seasons=phrase(c,'seasons'),home=phrase(c,'home')
+  const first=reading(voice.piece.script,[0]).replace(/。$/,'')
+  const spoken=voice.text(first.replace('是他的声音','呃，呃，是他的声音'))
+  const clean=voice.text(first)
+  const trim=motion(spoken,clean)
+  const spread=motion(clean,layout(voice.plane.glyphs.slice(0,2)))
+  const restart=scope.text(scope.piece.line)
+  const repair=motion(restart,scope.plane)
+  const writing=forkWord(c,scope,'why','for which')
   const words=asPhrase(home.nodes).slots[0]
   const vectors=words.map(w=>bank.get(w))
   const search=weights=>{
@@ -118,180 +91,114 @@ export function film(c){
   }
   const base=search(equal(3))
   const cloud=projection(vectors,base.list,bank)
-  const readings=compose(c,[['s0',get(home,'s0').text],['found',base.list[0].word,0,3],['s2',get(home,'s2').text]])
-  // Both long halves are unwrapped in the closing shot.
-  const returnTo=layout(home.glyphs.concat(glyph(c,base.list[0].word,1132,399,fs,'found',0,3)))
-  const memory=new Map()
+  const fixed={yaw:.63,pitch:.15,zoom:1}
+  const projectHome=(cam,focus,explore)=>scene(c,home.nodes,W,H,cam,0,focus,explore,home.plane)
+  const spatial=layout(projectHome(fixed,0,0).labels)
+  const focused=layout(projectHome(fixed,1,0).labels)
+  const nearby=projectHome(fixed,1,1)
+  const openFocus=motion(spatial,focused)
+  const openSpace=motion(focused,layout(nearby.labels))
+  const pts=nearby.anchors.map(a=>project(a,fixed,W,H))
+  const nodes=setup(c,home.piece.script.replace('sorrow]','sorrow|'+base.list[0].word+']'),W,H)
+  const back=flat(c,nodes,W,H)
+  const wordId=back.glyphs.find(g=>g.text===base.list[0].word).id
+  const point=nearby.mid
+  const result=word=>glyph(c,word,point.x,point.y-102,fs,wordId,-2,-2)
+  const seed=result(base.list[0].word)
+  const settle=motion(layout([...nearby.labels,seed]),back)
+  const avoid=exclusions(nearby.labels,{...seed,w:247,h:seed.h+53,y:seed.y+25},point,0)
+  const near=lexemes(c,cloud,base.list,nearby.anchors,fixed,W,H,0,avoid,1,true)
+  const accepted=home.text(reading(home.piece.script.replace('sorrow]','sorrow|'+seed.text+']'),[3]))
+  const select=motion(back,accepted)
+  const title=glyph(c,'Elseword    叠言',W/2,H*.48,fs,'title')
   return time=>{
-    const t=Math.max(0,time),v=score(t)
-    c.save();c.globalAlpha=1;c.fillStyle='#000';c.fillRect(0,0,W,H)
-    // The listener is already partway through a sentence when the hesitation occurs.
-    if(t<11.59){
-      c.save();c.globalAlpha=1-at(t,10.92,11.59,soft)
-      const timing=[[.12,2.96],[3.02,3.36],[3.43,3.79],[4.24,5.05]]
-      const spoken=layout(raw.glyphs.map((g,i)=>{
-        const item=say(g,t,...timing[i])
-        if(i===1||i===2)item.alpha*=.48*(1-at(t,3.88+i*.07,4.39+i*.075,soft))
-        return item
-      }))
-      const trimmed=layout(clean.glyphs.map((g,i)=>i?say(g,t,...timing[3]):g))
-      const sentence=morph(spoken,trimmed,v.clean)
-      const open=at(t,5.32,6.9)
-      for(const g of voice.glyphs){
-        if(g.index<1){
-          const start=get(sentence,g.id)
-          const moved=transfer(start,g,open)
-          drawGlyph(c,{...moved,reveal:start.reveal,blur:start.blur})
-        }else if(g.index===1)drawGlyph(c,say(g,t,6.39,7.66))
-        else drawGlyph(c,say(g,t,8.02,9.87))
+    const t=Math.max(0,time)
+    c.save();c.fillStyle='#000';c.fillRect(0,0,W,H)
+    if(t<11.55){
+      if(t<3.92){
+        const g=spoken.glyphs[0],stop=g.text.indexOf('呃')
+        const end=g.text.indexOf('是他的声音')
+        const advances=g.runs.map(r=>r.start<stop?0:r.start<end?1:2)
+        const lengths=[0,0,0]
+        g.runs.forEach((r,i)=>lengths[advances[i]]+=r.w)
+        const d=lengths[0]*reveal(t,0,2.85)+lengths[1]*reveal(t,2.94,3.36)+lengths[2]*reveal(t,3.39,3.9)
+        drawGlyph(c,{...g,reveal:d/lengths.reduce((a,b)=>a+b)})
+        if(t<.16)caret(c,left(g)+d+1,g.y)
+      }else if(t<5.65)all(c,trim(at(t,3.92,4.94)))
+      else{
+        all(c,spread(at(t,5.65,6.57)))
+        take(c,voice.plane.glyphs[2],t,6.54,7.83)
+        take(c,voice.plane.glyphs[3],t,8.03,9.76)
+        take(c,voice.plane.glyphs[4],t,9.76,9.86)
       }
-      for(const g of sentence.glyphs.filter(x=>x.id.startsWith('f')))drawGlyph(c,g)
-      c.restore()
-      caption(c,t,.7,5.31,'那段录音　　·　　口述示例','The recording    /    A spoken draft')
-      caption(c,t,5.46,11.25,'我舍不得删掉的，究竟是哪一段？','Which part was I trying to keep?')
+    }else if(t<21.6){
+      if(t<16.12)take(c,restart.glyphs[0],t,11.08,15.66)
+      else if(t<18.72)all(c,repair(at(t,16.12,17.49)))
+      else{
+        const g=writing.ink
+        const n=clamp(Math.floor((t-19.05)*11),0,g.text.length)
+        const word=g.text.slice(0,n)
+        const width=measure(c,word,face(fs))
+        const fraction=clamp((t-19.05)*11/g.text.length)
+        const shift=clamp((fraction*g.w-measure(c,'why',face(fs)))/(g.w-measure(c,'why',face(fs))))
+        all(c,writing.move(sine(shift)))
+        if(word)drawGlyph(c,glyph(c,word,left(g)+width/2,g.y,fs,g.id,0,1))
+        if(t<20.15)caret(c,left(g)+width+2,g.y)
+      }
+    }else if(t<29.24){
+      if(t<26.65){
+        const beats=[[21.28,23.17],[23.23,23.68],[23.76,24.13],[24.21,24.59],[24.72,25.14],[25.17,26.59]]
+        seasons.plane.glyphs.forEach((g,i)=>take(c,g,t,...beats[i]))
+      }else{
+        const camera={yaw:lerp(-.75,1.9,at(t,26.65,29.24,sine)),pitch:.16,zoom:1}
+        const form=scene(c,seasons.nodes,W,H,camera,0,0,0,seasons.plane)
+        all(c,morph(seasons.plane,layout(form.labels),at(t,26.65,27.58)))
+      }
+    }else if(t<33.16){
+      const beats=[[29.01,30.66],[30.71,31.06],[31.29,31.67],[31.85,32.17],[32.26,33.13]]
+      home.plane.glyphs.forEach((g,i)=>take(c,g,t,...beats[i]))
+    }else if(t<37.85){
+      const cam={yaw:lerp(-1.36,fixed.yaw,at(t,33.16,37.85,sine)),pitch:fixed.pitch,zoom:1}
+      const tilted=layout(projectHome(cam,0,0).labels)
+      all(c,morph(home.plane,tilted,at(t,33.16,34.34)))
+    }else if(t<40.62){
+      all(c,openFocus(at(t,37.85,38.94)))
+      if(t>=39.04&&t<40.59){
+        const g=focused.glyphs[0]
+        vectorTag(c,g,vectors[0],W,H,1,undefined,focused.glyphs)
+      }
+    }else if(t<51.94){
+      const anchor=openSpace(at(t,40.62,41.83))
+      const move=at(t,43.52,45.45)-at(t,45.9,47.58)
+      const pull=at(t,47.38,48.84)-at(t,49.32,50.99)
+      const p={x:point.x+(pts[2].x-point.x)*move*.47+(pts[0].x-point.x)*pull*.52,
+        y:point.y+(pts[2].y-point.y)*move*.47+(pts[0].y-point.y)*pull*.52}
+      const weights=influences(pts,p,point)
+      const {v,list}=search(weights)
+      const q=result(list[0].word)
+      const open=at(t,41.34,42.5)
+      for(const [i,g] of near.entries()){
+        if(g.text===q.text)continue
+        const travel=at(t,41.28+i*.029,42.47+i*.029)-at(t,50.99+i*.012,51.87+i*.003)
+        if(travel<=0)continue
+        const x=lerp(point.x,g.x,.65+.35*travel),y=lerp(point.y,g.y,.65+.35*travel)
+        drawGlyph(c,{...g,x,y,reveal:travel})
+      }
+      if(open>0){
+        if(t<51.84)mixReadout(c,q,p,v,list[0].score,1,1.22)
+        else drawGlyph(c,q)
+      }
+      all(c,anchor)
+      if(t>=41.76&&t<51.84)for(const g of nearby.labels){
+        textLabel(c,Math.round(weights[g.index]*100)+'%',g.x,g.y+g.h*.5+13,.67,12,'center')
+      }
+    }else if(t<56.89){
+      if(t<54.46)all(c,settle(at(t,51.94,53.69)))
+      else all(c,select(at(t,54.46,55.53)))
+    }else{
+      take(c,title,t,56.66,57.75)
     }
-    // A recorded repair. The cue fades, leaving a shared subject and a shared relative clause.
-    if(t>=11.3&&t<21.57){
-      c.save();c.globalAlpha=held(t,11.3,21.57,.67)
-      const timing=[[11.42,11.99],[12.04,12.58],[12.71,13.78],[13.86,14.52],[14.64,15.92]]
-      const open=at(t,16.13,17.40)
-      const start=layout(restart.glyphs.map((g,i)=>{
-        const a=say(g,t,...timing[i])
-        if(i===2)a.alpha*=.71*(1-at(t,15.95,16.38,soft))
-        return a
-      }))
-      const branched=morph(start,scope,open)
-      const press=at(t,18.52,19.88)
-      for(const g of branched.glyphs){
-        const dst=get(printed,g.id)
-        if(dst)drawGlyph(c,{...transfer(g,dst,press),reveal:g.reveal})
-        else if(g.id==='w0-0'){
-          const r=at(t,18.13,19.59)
-          const point=get(printed,'w0-1')
-          const y=lerp(g.y,point.y-4,r)
-          drawGlyph(c,{...place(g,lerp(g.x,point.x,r),y),alpha:g.alpha*(1-at(t,18.25,19.22,soft)),blur:r*4.2})
-        }else drawGlyph(c,g)
-      }
-      c.restore()
-      caption(c,t,11.42,15.97,'林登·约翰逊　　·　　记者会答问，1965 年 3 月 13 日','Lyndon B. Johnson    /    News conference    /    13 March 1965')
-      caption(c,t,16.03,21.34,'他说到一半，把「原因」改成了「唯一的原因」。','A single word changes the claim.')
-    }
-    // All four similes coexist in the poem. They return together to the line.
-    if(t>=21.39&&t<29.24){
-      c.save();c.globalAlpha=held(t,21.39,29.24,.72)
-      const timings=[[21.44,23.12],[23.23,23.72],[23.78,24.15],[24.24,24.67],[24.76,25.26],[25.39,26.61]]
-      const incoming=layout(flute.glyphs.map((g,i)=>{
-        const m=say(g,t,...timings[i])
-        if(i===1)m.y=lerp(H*.48,g.y,at(t,23.39,23.99,soft))
-        return m
-      }))
-      const turn=at(t,26.58,27.82)
-      all(c,morph(incoming,poem,turn))
-      c.restore()
-      caption(c,t,21.66,25.44,'苏轼　　·　　《前赤壁赋》','Su Shi    /    First Rhapsody on the Red Cliffs')
-      caption(c,t,25.52,29.12,'四个比喻，说的都是同一声箫。','Four similes for the sound of one flute.')
-    }
-    // A second spoken draft. The whole thought leads into a spatial exploration.
-    if(t>=29.08&&t<56.75){
-      c.save();c.globalAlpha=held(t,29.08,56.75,.83)
-      const cam={yaw:v.yaw,pitch:v.pitch,zoom:v.zoom}
-      const view=scene(c,home.nodes,W,H,cam,0,v.focus,v.show)
-      const oriented=morph(home,layout(view.labels),v.turn)
-      let current=oriented
-      if(t<33.16){
-        current=layout(home.glyphs.map((g,i)=>g.slot<0?say(g,t,wordsAt[i],i===0?30.63:33.11):type(c,g,t,wordsAt[i])))
-      }
-      const pivot=view.markers[0]
-      if(t>=33&&v.show<1)fork(c,oriented.glyphs,pivot,v.turn*(1-v.show),v.focus>.5)
-      let word
-      if(v.show>0){
-        const pts=view.anchors.map(a=>project(a,cam,W,H))
-        const p=coord(view.mid,pts[v.move<0?0:2],Math.abs(v.move))
-        const weights=influences(pts,p,view.mid)
-        const {v:mix,list}=search(weights)
-        const q=glyph(c,list[0].word,p.x+162,p.y-45,fs,'found',-2,-2)
-        word=q
-        const avoid=exclusions(view.labels,{...q,w:211,h:q.h+40,y:q.y+16},p,0)
-        const near=lexemes(c,cloud,list,view.anchors,cam,W,H,t,avoid,1)
-        const alive=new Set(near.map(g=>g.text))
-        for(const [key,g] of memory){
-          if(!alive.has(key)){
-            g.alpha*=.78
-            if(g.alpha<.004||key===q.text)memory.delete(key)
-          }
-        }
-        near.forEach(g=>{
-          const old=memory.get(g.text)
-          const fade=at(t,40.73+g.index*.028,41.82+g.index*.031,out)
-          g.alpha=lerp(old?.alpha??0,g.alpha*fade,.113)
-          memory.set(g.text,g)
-        })
-        const strength=v.show*(1-at(t,51.88,52.91))
-        for(const g of memory.values())drawGlyph(c,{...g,alpha:g.alpha*strength})
-        for(const g of view.labels.filter(g=>g.slot===0)){
-          textLabel(c,Math.round(weights[g.index]*100)+'%',g.x,g.y+g.h*.56+16,.71*strength,14,'center')
-        }
-        if(strength>.001){
-          mixReadout(c,q,p,mix,list[0].score,strength,1.35)
-          const gloss={tristeza:'PT / ES    悲伤',温暖:'ZH    warmth',yearning:'EN    渴望',sadness:'EN    悲伤',tenderness:'EN    温柔'}[q.text]
-          if(gloss)label(c,gloss,q.x,q.y+q.h+56,17,.6*strength)
-        }
-        if(v.join>0){
-          current=morph(layout([...oriented.glyphs,{...q,alpha:1-strength}]),returnTo,v.join)
-          if(t>=53.47){
-            current=layout(current.glyphs.map(g=>({...g})))
-            const k=at(t,53.47,54.66)
-            for(const g of current.glyphs){
-              const dst=get(readings,g.id)
-              if(!dst){g.alpha*=1-at(t,53.43,54.09,soft);continue}
-              if(g.id==='s0'){
-                // Reflow the two lines as separate, continuous runs. Each ends
-                // on the same baseline at its exact offset in the full sentence.
-                let before=''
-                for(const [i,line] of g.lines.entries()){
-                  const w=measure(c,line,face(fs))
-                  const x=dst.x-dst.w/2+measure(c,before,face(fs))+w/2
-                  const y=g.y+(i-(g.lines.length-1)/2)*fs*1.42
-                  const across=at(t,53.55,54.34,soft)
-                  const down=at(t,54.07,54.68,soft)
-                  label(c,line,lerp(g.x,x,across),lerp(y,dst.y,down),fs,g.alpha)
-                  before+=line+' '
-                }
-                g.alpha=0
-              }else Object.assign(g,transfer(g,dst,k))
-            }
-          }
-        }
-      }
-      all(c,current)
-      const heldWord=get(current,'w0-0')
-      if(heldWord)vectorTag(c,heldWord,bank.get('warmth'),W,H,held(t,32.06,34.18,.45))
-      const pos=coord({x:444,y:737},{x:pivot.x+1,y:pivot.y+2},at(t,36.77,37.86,out))
-      arrow(c,pos,held(t,36.77,38.45,.38),held(t,37.78,38.14,.13))
-      if(t>38.5&&t<41.5){
-        const q=held(t,38.67,41.39,.56)
-        const dst={x:pivot.x+80,y:pivot.y-3}
-        label(c,'附近的词',pivot.x+84,pivot.y-5,19,q*.94)
-        const pointer=coord({x:pivot.x+133,y:pivot.y+61},dst,at(t,39.70,40.60,out))
-        arrow(c,pointer,held(t,39.48,41.11,.3),held(t,40.50,40.84,.095))
-      }
-      if(word){
-        const end={x:word.x+18,y:word.y+4}
-        arrow(c,coord({x:1347,y:701},end,at(t,50.96,51.98,out)),held(t,50.94,52.53,.38),held(t,51.88,52.25,.15))
-      }
-      c.restore()
-      caption(c,t,29.25,33.82,'在空白处，把没说完的话接下去。','Continue the sentence anywhere on the page.')
-      caption(c,t,34.05,38.45,'转过来，看看这句话从哪里分叉。','Rotate the sentence to see where it branches.')
-      caption(c,t,38.58,42.84,'选中这一处，再看看附近的词。','Focus here to reveal nearby words.')
-      caption(c,t,43.01,49.84,'靠近哪个词，它的分量就更重。','Move closer to a word to give it more weight.')
-      caption(c,t,50.11,56.26,'再带一个词，回到原来的句子里。','Bring another word back to the sentence.')
-    }
-    if(t>=56.58){
-      const a=held(t,56.58,59.93,.79)
-      label(c,'Elseword',W*.478,H*.492+4*(1-a),32,a)
-      label(c,'叠言',W*.548,H*.492+4*(1-a),22,a*.75)
-    }
+    if(t<56.89)note(c,t)
     c.restore()
   }
 }
-

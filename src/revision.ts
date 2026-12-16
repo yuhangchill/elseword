@@ -1,7 +1,8 @@
 import {cleanBreaths,parsePhrase} from './logic.ts'
+import {compactScript} from './shared.ts'
 
-const cue=/\s*(?:[，,、。；;—–-]\s*)?(?:(?:或者说|或者)?(?:更)?(?:准确|确切|具体|恰当)(?:地|的)?(?:来说|来讲|说|讲)|或者说|换句话说|不对[，,]?\s*(?:应该说)?|我是说|\bor\s*,?\s*(?:rather|more (?:precisely|accurately))\b|\bmore precisely\b|\bI mean\b|\bthat is to say\b)\s*[，,、：:—–-]?\s*/iu
-const boundary=/[，。！？；：,\n;:!?—–.]\s*/gu
+const cue=/\s*(?:[，,、。；;—–-]\s*)?(?:(?:或者说|或者)?(?:更)?(?:准确|确切|具体|恰当)(?:地|的)?(?:来说|来讲|说|讲)|或者说|换句话说|不对[，,]?\s*(?:应该说)?|我是说|\bor\s*,?\s*(?:rather|more (?:precisely|accurately))\b|\bmore precisely\b|\bou plutôt\b|\bI mean\b|\bthat is to say\b)\s*[，,、：:—–-]?\s*/iu
+const boundary=/[，。！？；：,\n;:!?—–.…]\s*/gu
 const han=/[\p{Script=Han}]/u
 
 // Repeated subject + predicate can be rhetoric, an edit, or both. Only offer
@@ -24,9 +25,9 @@ function parallel(text:string,masked:string,original:string){
       choices.push(phrase)
     }
     if(choices.length<2)continue
-    const script=text.slice(0,start+head.length)+'['+choices.join('|')+']'+text.slice(end)
+    const script=compactScript(text.slice(0,start+head.length)+'['+choices.join('|')+']'+text.slice(end))
     try{parsePhrase(script)}catch{return}
-    return {script,choices,cue:head.trim(),original,kind:'parallel' as const}
+    return {script,choices:parsePhrase(script).slots[0],cue:head.trim(),original,kind:'parallel' as const}
   }
 }
 
@@ -103,13 +104,16 @@ export function suggestRepair(raw:string){
       prefix+=predicate;left=left.slice(predicate.length)
     }
   }
-  // A repeated subject or clause opening is folded just once. Keep short repeated copulas
-  // inside Chinese alternatives, where they carry the rhythm of the restart.
+  // Sometimes the second attempt resumes at an inner phrase. Match a complete
+  // repeated n-gram against the first attempt before looking for shared edges.
   if(!chinese){
-    const a=left.split(/\s+/),b=right.split(/\s+/)
+    let a=left.split(/\s+/)
+    const b=right.split(/\s+/)
+    const resume=a.findIndex((w,i)=>w===b[0]&&!!b[1]&&a[i+1]===b[1])
+    if(resume>0){prefix+=a.slice(0,resume).join(' ')+' ';a=a.slice(resume);left=a.join(' ')}
     let shared=0
     while(shared<a.length-1&&shared<b.length-1&&a[shared].toLowerCase()===b[shared].toLowerCase())shared++
-    if(shared>1&&/^(the|a|an)$/i.test(a[shared-1]))shared--
+    if(shared>1&&/^(the|a|an)$/i.test(a[shared-1])&&!/^(?:which|where|that)$/i.test(a[shared-2]))shared--
     const last=a.at(-1)!.toLowerCase()
     const join=b.findIndex((w,i)=>i>=shared&&w.toLowerCase()===last&&/^(?:why|who|which|when|where|that|to)$/i.test(b[i+1]??''))
     if(join!==-1){
@@ -127,9 +131,9 @@ export function suggestRepair(raw:string){
   items.push(right)
   if(starter==='很'&&items.every(x=>x.startsWith('很'))){prefix+='很';items.forEach((x,i)=>items[i]=x.slice(1))}
   if(!chinese&&prefix&&!prefix.endsWith(' '))prefix+=' '
-  const script=prefix+'['+items.map(s=>s.trim()).join('|')+']'+suffix
+  const script=compactScript(prefix+'['+items.map(s=>s.trim()).join('|')+']'+suffix)
   try{parsePhrase(script)}catch{return}
-  return {script,cue:m[0].trim(),choices:items,original:raw,kind:'repair' as const}
+  return {script,cue:m[0].trim(),choices:parsePhrase(script).slots[0],original:raw,kind:'repair' as const}
 }
 export function branchSelection(value:string,a:number,b:number){
   const chosen=value.slice(a,b).trim()

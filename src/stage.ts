@@ -1,14 +1,14 @@
-import {canSplit,splitNode} from './selection.ts'
+import {anchorFor,attachWord,wordAt} from './selection.ts'
 import type {Span} from './selection.ts'
 import {readIn,scoreReading} from './reading.ts'
 import {gsap} from 'gsap'
-import {drawGlyph,face,hits,lineLayout,measure,morph,pointSize,ease,han} from './ink.ts'
+import {drawGlyph,face,hits,hitWord,lineLayout,measure,motion,pointSize,han,leading,isSans} from './ink.ts'
 import type {Layout,Glyph} from './ink.ts'
-import {clamp,combine,equal,mid,cleanBreaths,closest,lerp,flatten} from './logic.ts'
+import {clamp,combine,equal,mid,cleanBreaths,closest,flatten} from './logic.ts'
 import type {Phrase,Vec,XY} from './logic.ts'
-import {arrange,asPhrase,addAt,copy,flat,group,layered,normalize,serialize,setup} from './plane.ts'
+import {arrange,asPhrase,addAt,copy,flat,group,layered,restoreStops,serialize,setup,typeset} from './plane.ts'
 import type {Placed} from './plane.ts'
-import {scene,fork,projection,lexemes,vectorTag,exclusions,influences,mixLabel,mixReadout,textLabel,project,weighted} from './space.ts'
+import {scene,projection,lexemes,vectorTag,exclusions,influences,mixLabel,mixReadout,textLabel,project,weighted} from './space.ts'
 import type {Projection,Neighbor,Camera} from './space.ts'
 import {el,Voice} from './ui.ts'
 import type {Piece} from './pieces.ts'
@@ -18,11 +18,11 @@ export type Mode='line'|'branch'|'spatial'|'layer'|'mix'
 export const modes:Mode[]=['line','branch','spatial','layer']
 const reduced=window.matchMedia('(prefers-reduced-motion: reduce)')
 const blank=():Layout=>({glyphs:[]})
-const camera=():Camera=>({yaw:.51,pitch:.135,zoom:1})
+const camera=():Camera=>({yaw:.46,pitch:.19,zoom:1})
 const distance=(p:XY,q:XY)=>Math.hypot(p.x-q.x,p.y-q.y)
-const onGlyph=(g:Glyph,p:XY,pad=5)=>Math.abs(g.x-p.x)<g.w/2+pad&&Math.abs(g.y-p.y)<g.h/2+pad&&g.alpha>.085
+const onGlyph=(g:Glyph,p:XY,pad=5)=>!!hitWord(g,p,pad)
 type Snapshot={piece:Piece,nodes:Placed[],focus:number[],slot:number}
-type Gesture={p:XY,last:XY,hit?:Glyph,anchor?:XY,marker?:number,blend:boolean,moved:boolean,shift:boolean,at:number}
+type Gesture={p:XY,last:XY,hit?:Glyph,anchor?:XY,range?:Span,blend:boolean,moved:boolean,shift:boolean,at:number}
 export class Stage{
   canvas=el<HTMLCanvasElement>('#paper')
   c=this.canvas.getContext('2d')!
@@ -39,7 +39,7 @@ export class Stage{
   auto=false
   clean=false
   wide=false
-  pressure=.87
+  pressure=1
   weights:number[][]=[]
   bank=new Map<string,Vec>()
   vec?:Vec
@@ -50,11 +50,16 @@ export class Stage{
   private projected?:ReturnType<typeof scene>
   private cloud:Projection[]=[]
   private near:Glyph[]=[]
-  private cloudDisplay=new Map<string,Glyph>()
+  private aligned?:Placed[]
+  private paper?:Layout
+  private target?:Layout
+  private travel?:ReturnType<typeof motion>
+  private spaceKey=''
+  private preview?:Layout
   private handle?:XY
   private draggingPoint?:XY
   private from:Layout=blank()
-  private tween={t:1,opacity:1,depth:0,focus:0,explore:0,intro:1}
+  private tween={t:1,intro:1}
   private score?:ReturnType<typeof scoreReading>
   private paused=false
   private animation=0
@@ -62,10 +67,7 @@ export class Stage{
   private velocity={x:0,y:0}
   private drag?:Gesture
   private hovered?:Glyph
-  private pinned?:Glyph
-  private lastTap?:{id:string,t:number}
-  private sparkle={a:0}
-  private editing?:{input:HTMLInputElement,node?:Placed,x:number,y:number,left:number,newGroup:boolean,button:HTMLButtonElement,range?:Span}
+  private editing?:{input:HTMLInputElement,caret:HTMLElement,x:number,y:number,left:number,newGroup:boolean,range?:Span,pending?:{nodes:Placed[],node:Placed,text:string}}
   private past:Snapshot[]=[]
   private future:Snapshot[]=[]
   private freshGroup=false
@@ -84,7 +86,8 @@ export class Stage{
   }
   get words(){return this.phrase.slots[this.slot]||[]}
   get vectors(){return this.words.map(w=>this.bank.get(w))}
-  get current(){const g=this.hovered??this.pinned;return {word:g?.text??'',id:g?.id??''}}
+  get inspectable(){return this.is3D&&this.focused}
+  get current(){const g=this.inspectable?this.hovered:undefined;return {word:g?.text??'',id:g?.id??''}}
   get line(){return this.clean?cleanBreaths(this.piece.line):this.piece.line}
   get stopMotion(){return reduced.matches}
   get is3D(){return this.mode==='spatial'||this.mode==='mix'}
@@ -94,17 +97,26 @@ export class Stage{
     return [...new Set([...this.words,...content,...content.flatMap(tokenize)])]
   }
   get reading(){return serialize(this.nodes,this.focus)}
-  get display(){return this.auto?arrange(this.c,this.nodes,this.W,this.H):this.nodes}
+  get display(){return this.auto?(this.aligned??=arrange(this.c,this.nodes,this.W,this.H)):this.nodes}
+  private invalidate(){
+    this.aligned=undefined;this.paper=undefined;this.travel=undefined;this.target=undefined
+    this.projected=undefined;this.spaceKey=''
+  }
+  private get base(){return this.paper??=flat(this.c,this.display,this.W,this.H)}
+  private freezePlacement(){
+    if(this.auto){this.nodes=copy(this.display);this.auto=false;this.onUpdate()}
+  }
   get canUndo(){return this.past.length>0}
   private setPiece(piece:Piece){
     this.piece=piece
-    this.nodes=piece.board?copy(piece.board):setup(this.c,piece.script,this.W,this.H)
+    this.nodes=piece.board?this.fit(copy(piece.board)):setup(this.c,piece.script,this.W,this.H)
     this.slot=0;this.auto=false;this.clean=false;this.freshGroup=false;this.wide=false;this.focused=false
     this.cam=camera();this.velocity={x:0,y:0}
-    this.focus=asPhrase(this.nodes).slots.map(w=>piece.focus??mid(w.length))
+    this.focus=asPhrase(this.nodes).slots.map((w,i)=>piece.selection?.[i]??piece.focus??mid(w.length))
     this.refresh()
   }
   private refresh(){
+    this.invalidate()
     this.phrase=asPhrase(this.nodes)
     this.slot=clamp(this.slot,0,Math.max(this.phrase.slots.length-1,0))
     this.focus=this.phrase.slots.map((a,i)=>clamp(this.focus[i]??0,0,a.length-1))
@@ -127,9 +139,9 @@ export class Stage{
   private reveal(full=false){
     gsap.killTweensOf(this.tween)
     this.from=blank()
-    Object.assign(this.tween,{t:1,depth:+this.is3D,focus:0,explore:0,intro:this.stopMotion?1:0})
+    Object.assign(this.tween,{t:1,intro:this.stopMotion?1:0})
     this.score=this.mode==='branch'&&(!this.piece.board||full)?scoreReading(this.plane()):undefined
-    const duration=this.score?this.score.duration*(full?1.17:.91):this.piece.board?.34:1.16
+    const duration=this.score?this.score.duration*(full?1.15:1):0
     gsap.to(this.tween,{intro:1,duration:this.stopMotion?0:duration,ease:'none',onUpdate:()=>this.wake()})
     this.wake()
   }
@@ -143,35 +155,43 @@ export class Stage{
     if(!this.is3D||!spatial){this.focused=false;this.velocity={x:0,y:0}}
     if(!spatial&&this.is3D)this.cam=camera()
     if(mode==='mix'){this.velocity={x:0,y:0};this.updateBlend(true)}
-    else this.cloudDisplay.clear()
     this.freshGroup=false
-    this.transition(hard?.64:.95)
+    this.canvas.style.cursor=mode==='branch'?'text':this.is3D?'grab':'default'
+    this.transition(hard?.48:.71)
     this.onUpdate()
   }
-  transition(duration=.8){
+  transition(duration=.8,ease='power2.inOut'){
     gsap.killTweensOf(this.tween)
     this.from=this.shown
+    this.target=undefined;this.travel=undefined;this.spaceKey=''
     this.tween.t=0;this.tween.intro=1
-    gsap.to(this.tween,{t:1,depth:+this.is3D,focus:+this.focused,explore:+(this.mode==='mix'),
-      duration:this.stopMotion?0:duration,ease:'power3.inOut',onUpdate:()=>this.wake()})
+    gsap.to(this.tween,{t:1,duration:this.stopMotion?0:duration,ease,onUpdate:()=>this.wake()})
     this.wake()
+  }
+  private fit(nodes:Placed[]){
+    const [w,h,sans]=nodes[0]?.frame??[]
+    if(!w||!h)return restoreStops(this.c,nodes,this.W,this.H)
+    if(nodes.some(n=>n.manual)||!nodes.some(n=>n.flow||n.parent))return nodes
+    if(w===this.W&&h===this.H&&sans===isSans())return nodes
+    return arrange(this.c,nodes,this.W,this.H)
   }
   resize(){
     const W=this.stage.clientWidth,H=this.stage.clientHeight
-    if(!W||!H)return
+    if(!W||!H||this.editing||(this.W&&this.H&&(W<230||H<210)))return
     const sizeChanged=this.W!==W||this.H!==H
+    this.invalidate()
     this.W=W;this.H=H;this.dpr=Math.min(devicePixelRatio||1,2.5)
     this.compact=W<720||H<W*.42
     this.canvas.width=Math.round(W*this.dpr);this.canvas.height=Math.round(H*this.dpr)
     this.c.setTransform(this.dpr,0,0,this.dpr,0,0)
-    if(this.nodes.length&&!this.piece.board&&!this.editing&&!this.drag){
-      this.nodes=setup(this.c,this.piece.script,W,H)
+    if(this.nodes.length&&!this.editing&&!this.drag){
+      if(!this.piece.board)this.nodes=setup(this.c,this.piece.script,W,H)
+      else this.nodes=this.fit(copy(this.piece.board))
       if(sizeChanged&&this.tween.t<1){
         this.from=blank();this.tween.t=1
         gsap.killTweensOf(this.tween,'t')
       }
     }
-    if(this.editing)this.positionInput()
     this.wake()
   }
   pause(value:boolean){
@@ -192,81 +212,55 @@ export class Stage{
         this.velocity.x*=Math.exp(-6.1*dt);this.velocity.y*=Math.exp(-6.1*dt)
       }
       this.draw(t/1000,dt)
-      if(this.is3D&&!this.stopMotion&&(this.mode==='mix'||Math.hypot(this.velocity.x,this.velocity.y)>.006))this.wake()
+      if(this.is3D&&!this.stopMotion&&(Math.hypot(this.velocity.x,this.velocity.y)>.006))this.wake()
     })
   }
   private plane():Layout{
     const {c,W,H}=this
-    if(this.mode==='line')return lineLayout(c,this.phrase,this.line,W,H)
-    if(this.mode==='layer')return layered(c,this.display,W,H,this.focus,this.pressure)
-    return flat(c,this.display,W,H)
+    if(this.preview)return this.preview
+    if(this.target)return this.target
+    const start=this.base.glyphs[0]
+    if(this.mode==='line')return this.target=lineLayout(c,this.phrase,this.line,W,H,start?start.x-start.w/2:undefined)
+    if(this.mode==='layer')return this.target=layered(c,this.display,W,H,this.focus,this.pressure)
+    return this.base
   }
-  private draw(time:number,dt:number){
+  private draw(time:number,_dt:number){
     const {W,H,c,tween:k,mode}=this
     c.fillStyle='#000';c.fillRect(0,0,W,H)
-    const spatial=this.is3D
-    this.projected=spatial?scene(c,this.display,W,H,this.cam,this.slot,k.focus,k.explore):undefined
+    if(this.is3D){
+      const key=[this.cam.yaw,this.cam.pitch,this.cam.zoom,this.slot,this.focused,mode].join('/')
+      if(!this.projected||key!==this.spaceKey){
+        this.projected=scene(c,this.display,W,H,this.cam,this.slot,+this.focused,+(mode==='mix'),this.base)
+        this.spaceKey=key;this.travel=undefined
+      }
+    }else this.projected=undefined
     const view=this.projected
     const target=view?{glyphs:view.labels}:this.plane()
-    const next=morph(this.from,target,k.t)
-    this.shown=k.intro===1?next:this.score?readIn(next,this.score,k.intro*this.score.duration):{glyphs:next.glyphs.map((g,i)=>{
-      const q=ease((k.intro-.62*i/next.glyphs.length)/.38)
-      return {...g,alpha:g.alpha*q,y:g.y+(1-q)*4,blur:(1-q)*1.8}
-    })}
+    const next=k.t===1?target:(this.travel??=motion(this.from,target))(k.t)
+    this.shown=k.intro===1||!this.score?next:readIn(next,this.score,k.intro*this.score.duration)
     const labels=this.shown.glyphs
     this.near=[];this.handle=undefined
-    if(view){
-      const selected=this.focused
-      for(const marker of view.markers){
-        const a=k.depth*k.t*(1-k.explore)*(marker.slot===this.slot?1:1-k.focus)
-        fork(c,labels,marker,a,selected&&marker.slot===this.slot)
+    if(view&&mode==='mix'&&this.vec&&view.anchors.length&&k.t>.85){
+      const weights=this.weights[this.slot]
+      const p=this.handle=this.draggingPoint??project(weighted(view.anchors,weights),this.cam,W,H)
+      const top=mixLabel(c,p,this.ranked,this.vec,W,H,labels)
+      const avoid=exclusions(labels,top,p,this.slot)
+      this.near=lexemes(c,this.cloud,this.ranked,view.anchors,this.cam,W,H,time,avoid,1,true)
+      for(const g of this.near)drawGlyph(c,g)
+      if(top){
+        mixReadout(c,top,p,this.vec,this.ranked[0].score,1)
+        this.near.push(top)
       }
-      if(mode==='mix'&&this.vec&&view.anchors.length){
-        const weights=this.weights[this.slot]
-        const p=this.handle=this.draggingPoint??project(weighted(view.anchors,weights),this.cam,W,H)
-        const top=mixLabel(c,p,this.ranked,this.vec,W,H,labels)
-        const avoid=exclusions(labels,top,p,this.slot)
-        const words=lexemes(c,this.cloud,this.ranked,view.anchors,this.cam,W,H,time,avoid,1,this.stopMotion)
-        const available=new Set(words.map(g=>g.text))
-        const step=this.stopMotion?1:1-Math.exp(-dt*9)
-        for(const [key,g] of this.cloudDisplay){
-          if(!available.has(key)){
-            g.alpha*=1-step
-            if(g.alpha<.015||top?.text===key)this.cloudDisplay.delete(key)
-          }
-        }
-        for(const g of words){
-          const old=this.cloudDisplay.get(g.text)
-          g.alpha=lerp(old?.alpha??0,g.alpha,step)
-          this.cloudDisplay.set(g.text,g)
-        }
-        for(const g of this.cloudDisplay.values()){
-          const a={...g,alpha:g.alpha*k.explore}
-          if(this.current.word===g.text)a.alpha=.95
-          drawGlyph(c,a);this.near.push(a)
-        }
-        if(top){
-          mixReadout(c,top,p,this.vec,this.ranked[0].score,k.explore)
-          this.near.push(top)
-        }
-        for(const g of labels.filter(g=>g.slot===this.slot)){
-          const w=weights[g.index]
-          textLabel(c,Math.round(w*100)+'%',g.x,g.y+g.h*.57+10,k.explore*.6,10,'center')
-        }
+      for(const g of labels.filter(g=>g.slot===this.slot)){
+        const w=weights[g.index]
+        textLabel(c,Math.round(w*100)+'%',g.x,g.y+g.h*.57+8,.66,9,'center')
       }
     }
-    for(const g of labels)if(this.editing?.node?.id!==g.id)drawGlyph(c,g)
-    const hover=this.hovered??this.pinned
-    if(hover&&!this.drag&&!this.editing&&this.sparkle.a>.002){
+    for(const g of labels)drawGlyph(c,g)
+    const hover=this.hovered
+    if(this.inspectable&&hover&&!this.drag&&!this.editing&&k.t===1){
       const v=this.bank.get(hover.text)
-      const g=[...labels,...this.near].find(g=>g.id===hover.id)??hover
-      if(v&&g.id!=='suggested'){
-        if(g.id.includes(':')){
-          c.fillStyle='rgba(235,235,235,'+(.55*this.sparkle.a)+')'
-          c.fillRect(g.x-g.w/2,g.y+g.h/2+1,g.w,.75)
-        }
-        vectorTag(c,g,v,W,H,this.sparkle.a,this.ranked.find(r=>r.word===g.text)?.score)
-      }
+      if(v&&hover.id!=='suggested')vectorTag(c,hover,v,W,H,1,this.ranked.find(r=>r.word===hover.text)?.score,labels)
     }
   }
   updateBlend(reseed=false){
@@ -302,7 +296,7 @@ export class Stage{
     if(!this.phrase.slots[slot])return
     if(this.mode==='mix')this.mode='spatial'
     this.unpin();this.slot=slot;this.focused=true;this.velocity={x:0,y:0}
-    this.draggingPoint=undefined;this.cloudDisplay.clear()
+    this.draggingPoint=undefined
     this.updateBlend(true);this.transition(.87);this.onUpdate();this.voice.play(slot+2)
   }
   back(){
@@ -312,11 +306,11 @@ export class Stage{
     else this.unpin()
   }
   setPressure(p:number){
-    this.pressure=p;this.unpin()
+    this.pressure=p;this.unpin();this.target=undefined;this.travel=undefined
     this.tween.t=1;gsap.killTweensOf(this.tween);this.wake()
   }
   arrange(){
-    this.finish();this.unpin();this.auto=!this.auto;this.transition(.9);this.onUpdate()
+    this.finish();this.unpin();this.auto=!this.auto;this.invalidate();this.transition(.56);this.onUpdate()
   }
   independent(){
     this.freshGroup=!this.freshGroup;this.onUpdate()
@@ -337,122 +331,136 @@ export class Stage{
     Object.assign(this,state);this.refresh();this.transition(.46)
     this.onPersist(this.piece);this.onUpdate()
   }
-  private commit(rewrite=true){
+  private commit(rewrite=true,original?:string){
+    if(this.nodes[0])this.nodes[0].frame=[this.W,this.H,isSans()]
     const script=serialize(this.nodes)
     const source=this.piece
-    const edited=source.line!==flatten(source.script)||source.id!=='draft'
-    const retain=!!script&&source.line&&(!rewrite||edited)
-    this.piece={id:'draft',shelf:rewrite?'all':source.shelf,title:['My writing','我的句子'],author:'',type:['Local draft','本机草稿'],
-      note:['Your words and their positions live in this browser.','文字和位置保存在这个浏览器里。'],
-      script,line:retain?source.line:flatten(script),board:copy(this.nodes)}
+    const retained=!!source.line&&(!rewrite||source.line!==flatten(source.script)||source.id!=='draft')
+    this.piece={id:'draft',sourceId:source.id==='draft'?source.sourceId:source.id,shelf:rewrite?'all':source.shelf,title:['My writing','我的句子'],author:'',type:['Local draft','本机草稿'],
+      note:['Committed words stay on the page. Tap a word to write another reading beneath it.','落下的字留在原处。点一个词，在下面写另一种说法。'],
+      script,line:original??(retained?source.line:flatten(script)),board:copy(this.nodes),selection:[...this.focus]}
     this.refresh();this.onPersist(this.piece);this.onUpdate();this.wake()
   }
   private positionInput(){
     const e=this.editing
     if(!e)return
-    const {input,x,y}=e
-    const fs=pointSize(this.W,this.H),font=face(fs,(e.node?.slot??0)>=0&&!han(input.value))
-    const w=Math.min(this.W-12,Math.ceil(measure(this.c,input.value||' ',font))+10)
-    e.left=clamp(x,6,this.W-w-6)
-    Object.assign(input.style,{font,left:e.left+'px',top:clamp(y,fs*.72,this.H-fs*.72)+'px',width:w+'px',height:fs*1.34+'px'})
+    const {input,caret,range}=e
+    const {W,H,c}=this
+    const fs=pointSize(W,H),font=face(fs,!han(input.value))
+    const width=Math.min(W-12,Math.ceil(measure(c,input.value||' ',font))+8)
+    let x=e.x,y=e.y
+    if(range){
+      const draft=copy(this.display),text=cleanBreaths(input.value)
+      const alt=text&&attachWord(c,draft,W,H,range,text)
+      const before=this.preview
+      e.pending=alt?{nodes:draft,node:alt,text}:undefined
+      if(alt){
+        const g=typeset(c,alt,W,H)
+        x=g.x-g.w/2;y=g.y
+        this.preview=flat(c,draft.filter(n=>n!==alt),W,H)
+      }else this.preview=undefined
+      if(before||this.preview)this.transition(.16,'power2.out')
+    }
+    e.left=clamp(x,6,W-width-6)
+    y=clamp(y,fs*.74,H-fs*.74)
+    const zoom=fs/Math.max(fs,16)
+    Object.assign(input.style,{font:face(fs/zoom,!han(input.value)),left:e.left+'px',top:y+'px',
+      width:width/zoom+'px',height:fs*leading/zoom+'px',transform:'translateY(-50%) scale('+zoom+')'})
+    const cursor=()=>{
+      if(!input.isConnected)return
+      const a=input.selectionStart??input.value.length
+      const offset=measure(c,input.value.slice(0,a),font)-input.scrollLeft*zoom
+      const height=fs*(han(input.value)?.88:.82)
+      Object.assign(caret.style,{left:clamp(e.left+offset+1,e.left,e.left+width-1)+'px',
+        top:y+'px',height:height+'px',width:clamp(fs*.103,1.65,2.35)+'px'})
+      caret.hidden=a!==input.selectionEnd
+    }
+    cursor();requestAnimationFrame(cursor)
   }
-  write(p:XY,node?:Placed,independent=false){
+  write(p:XY,range?:Span,independent=false){
     this.finish();this.unpin()
     if(this.mode!=='branch')return
-    if(this.auto){
-      this.auto=false;this.onUpdate()
-      if(node)p={x:node.x*this.W,y:node.y*this.H}
-    }
     gsap.killTweensOf(this.tween);this.tween.t=1;this.tween.intro=1
-    const input=document.createElement('input')
-    input.className='inline';input.spellcheck=false;input.autocomplete='off';input.maxLength=900
-    input.setAttribute('aria-label',document.documentElement.lang.startsWith('zh')?'在这里写':'Write here')
-    input.value=node?.text??''
-    const offset=node?measure(this.c,node.text,face(pointSize(this.W,this.H),node.slot>=0&&!han(node.text)))/2:0
-    const button=document.createElement('button')
-    button.className='splitHere';button.hidden=true
-    button.textContent=document.documentElement.lang.startsWith('zh')?'在此分叉 ↵':'Branch here ↵'
-    button.onpointerdown=e=>e.preventDefault()
-    button.onclick=()=>this.branchHere()
-    this.editing={input,node,x:p.x-offset,y:p.y,left:p.x-offset,newGroup:independent||this.freshGroup,button}
-    const check=()=>{
-      const e=this.editing
-      if(!e||e.input!==input)return
-      const from=input.selectionStart??0,to=input.selectionEnd??from
-      e.button.hidden=!!e.range||from===to||(!!node&&!canSplit(this.nodes,node))||!input.value.slice(from,to).trim()
-      if(e.button.hidden)return
-      const sz=pointSize(this.W,this.H)
-      const dx=measure(this.c,input.value.slice(0,from),face(sz))-input.scrollLeft
-      e.button.style.left=clamp(e.left+dx,10,this.W-114)+'px'
-      e.button.style.top=clamp(e.y+sz*.83,8,this.H-55)+'px'
+    if(range){
+      const anchor=anchorFor(this.c,this.display,this.W,this.H,range)
+      if(!anchor)return
+      p=anchor
     }
-    input.addEventListener('select',check);input.addEventListener('keyup',check)
-    input.addEventListener('pointerup',check)
-    input.addEventListener('input',()=>{button.hidden=true})
-    this.positionInput()
+    const input=document.createElement('input'),caret=document.createElement('span')
+    input.className='inline';input.spellcheck=false;input.autocomplete='off';input.maxLength=900
+    const zh=document.documentElement.lang.startsWith('zh')
+    const source=this.nodes.find(n=>n.id===range?.id)
+    const word=range?source?.text.slice(range.start,range.end):''
+    input.setAttribute('aria-label',word?(zh?'给「'+word+'」添一种说法':'Another reading for '+word):(zh?'在这里写':'Write here'))
+    caret.className='ink-caret';caret.setAttribute('aria-hidden','true')
+    this.editing={input,caret,x:p.x,y:p.y,left:p.x,newGroup:independent||this.freshGroup,range}
     input.addEventListener('input',()=>this.positionInput())
+    input.addEventListener('select',()=>this.positionInput())
+    input.addEventListener('keyup',e=>{if(e.key.startsWith('Arrow')||e.key==='Home'||e.key==='End')this.positionInput()})
+    input.addEventListener('pointerup',()=>this.positionInput())
     input.addEventListener('blur',()=>this.finish())
     input.addEventListener('keydown',e=>{
       e.stopPropagation()
       if(e.isComposing||e.keyCode===229)return
-      if(e.altKey&&e.key==='Enter'){e.preventDefault();this.branchHere();return}
       if(e.key==='Enter'||e.key==='Escape'){
         e.preventDefault();this.finish(e.key==='Escape')
       }
     })
-    this.stage.append(input,button);input.focus({preventScroll:true});if(node)input.select()
+    this.stage.append(input,caret);this.positionInput();input.focus({preventScroll:true})
     this.wake()
-  }
-  private branchHere(){
-    const e=this.editing
-    if(!e||e.range)return
-    const {input}=e,from=input.selectionStart??0,end=input.selectionEnd??0
-    const selected=input.value.slice(from,end).trim()
-    if(!selected||(e.node&&!canSplit(this.nodes,e.node)))return
-    const start=input.value.trim().indexOf(selected,Math.max(0,from-(input.value.length-input.value.trimStart().length)))
-    if(start<0)return
-    const size=pointSize(this.W,this.H)
-    const left=e.left+measure(this.c,input.value.slice(0,from),face(size))-input.scrollLeft
-    if(!e.node)e.newGroup=true
-    this.finish()
-    const target=e.node??this.nodes.at(-1)
-    if(!target)return
-    const p={x:clamp(left,14,this.W-54),y:e.y+size*3.1}
-    if(p.y>this.H*.81)p.y=e.y-size*3.1
-    if(target.text.length*size>this.W*.86)p.y=clamp(e.y+(e.y<this.H*.5?1:-1)*size*6.2,45,this.H-90)
-    this.write(p)
-    if(this.editing)this.editing.range={id:target.id,start,end:start+selected.length}
   }
   finish(cancel=false){
     const e=this.editing
     if(!e)return
     this.editing=undefined
-    const text=e.input.value.trim()
-    e.input.remove();e.button.remove();this.wake()
-    if(cancel||(!text&&!e.node)||text===e.node?.text)return
-    this.checkpoint()
-    if(e.node){
-      if(!text)this.nodes=normalize(this.nodes.filter(n=>n!==e.node))
-      else e.node.text=text
-    }else{
-      const width=measure(this.c,text,face(pointSize(this.W,this.H),!han(text)))
-      const p={x:clamp(e.left+width*.5,6,this.W-6),y:clamp(e.y,10,this.H-10)}
-      const node=e.range?splitNode(this.c,this.nodes,this.W,this.H,e.range,text,p):addAt(this.nodes,text,p,this.W,this.H,e.newGroup)
-      if(!node){this.past.pop();return}
-      this.slot=node.slot;this.focus[this.slot]=node.index
-    }
+    const raw=e.input.value.trim(),text=cleanBreaths(raw)
+    e.input.remove();e.caret.remove()
+    requestAnimationFrame(()=>{
+      if(this.stage.clientWidth!==this.W||this.stage.clientHeight!==this.H)this.resize()
+    })
+    const preview=!!this.preview
+    this.preview=undefined;this.wake()
+    if(cancel||!text){if(preview)this.transition(.23);return}
+    this.freezePlacement()
+    const {c,W,H}=this
+    const width=Math.min(measure(c,text,face(pointSize(W,H),!han(text))),W*.91)
+    const p={x:clamp(e.left+width*.5,6,W-6),y:clamp(e.y,10,H-10)}
+    // Save the exact preview that was under the caret. The soft keyboard can
+    // resize a viewport between the final input event and keyup.
+    const prior=new Set(this.nodes.filter(n=>n.slot>=0&&n.index===this.focus[n.slot]).map(n=>n.id))
+    const pending=e.pending?.text===text?e.pending:undefined
+    if(pending)this.nodes=pending.nodes
+    const node=pending?.node??(e.range?attachWord(c,this.nodes,W,H,e.range,text):addAt(this.nodes,text,p,W,H,e.newGroup))
+    if(node&&!e.range)node.manual=true
+    if(!node){if(preview)this.transition(.23);return}
+    const phrasing=asPhrase(this.nodes)
+    this.focus=phrasing.slots.map((_,i)=>group(this.nodes,i).find(n=>prior.has(n.id))?.index??0)
+    this.slot=node.slot;this.focus[this.slot]=node.index
+    // Undo applies to positioning only. Committing ink starts a new placement history.
+    this.past=[];this.future=[]
     this.freshGroup=false;this.voice.play(this.nodes.length)
-    this.commit(!e.range)
+    const transcript=this.nodes.length===1?raw:e.range?this.piece.line:
+      [this.piece.line,raw].filter(Boolean).join(han(raw)?'、':', ')
+    this.commit(true,transcript)
+    if(pending&&preview&&this.tween.t<1&&!this.stopMotion){
+      // The typed ink is already at rest. Let only the trailing words finish
+      // moving if Enter arrived before the last spacing animation did.
+      this.shown={glyphs:[...this.shown.glyphs,...flat(c,[node],W,H).glyphs]}
+      this.transition(.13,'power2.out')
+    }else{
+      gsap.killTweensOf(this.tween);this.tween.t=1;this.tween.intro=1
+    }
   }
   sample(word:string){
     const test=copy(this.nodes)
     const selected=group(test,this.slot)[this.focus[this.slot]??0]
     if(!selected)return word
     selected.text=word
+    delete selected.within
     return serialize(test,this.focus)
   }
   insertNeighbor(word:string){
-    this.checkpoint()
+    this.past=[];this.future=[]
     const {W,H}=this
     const spot=this.near.find(g=>g.text===word)
     const members=group(this.nodes,this.slot)
@@ -467,7 +475,7 @@ export class Stage{
       p={x:W*(.5+.36*Math.cos(a)),y:H*(.5+.26*Math.sin(a))}
     }
     const wordNode=addAt(this.nodes,word,p,W,H,false,members[0].slot)
-    this.focus[this.slot]=wordNode.index
+    this.focus[this.slot]=wordNode.index;wordNode.manual=true
     this.auto=false;this.show('branch');this.commit(false);this.voice.play(5)
   }
   private accessible(){
@@ -477,11 +485,14 @@ export class Stage{
       b.setAttribute('aria-label',n.text)
       b.onfocus=()=>{
         const g=this.shown.glyphs.find(g=>g.id===n.id)
-        if(g)this.track(g,true)
+        if(g&&this.inspectable)this.track(g)
       }
       b.onblur=()=>this.unpin()
       b.onclick=()=>{
-        if(this.mode==='branch')this.write({x:n.x*this.W,y:n.y*this.H},n)
+        if(this.mode==='branch'){
+          const r=this.shown.glyphs.find(g=>g.id===n.id)?.runs[0]
+          if(r)this.write({x:n.x*this.W,y:n.y*this.H},{id:n.id,start:r.start,end:r.end})
+        }
         else if(n.slot>=0)this.choose(n)
       }
       this.keys.appendChild(b)
@@ -502,24 +513,17 @@ export class Stage{
     }
     this.voice.play(g.index+1)
   }
-  private find(p:XY,pad=6){
-    return [...this.near,...this.shown.glyphs].reverse().find(g=>onGlyph(g,p,pad))
+  private find(p:XY,pad=5){
+    const all=[...this.near,...this.shown.glyphs].reverse()
+    return all.find(g=>onGlyph(g,p,0))??all.find(g=>onGlyph(g,p,pad))
   }
-  private markerAt(p:XY){
-    if(this.mode!=='spatial')return
-    return this.projected?.markers.find(m=>(!this.focused||m.slot===this.slot)&&distance(m,p)<19)
-  }
-  private track(g?:Glyph,pin=false){
-    const key=this.current.id
-    if(pin){this.pinned=g;this.hovered=undefined}
-    else this.hovered=g
-    if(key===this.current.id)return
-    gsap.killTweensOf(this.sparkle);this.sparkle.a=0
-    if(g||this.pinned)gsap.to(this.sparkle,{a:1,delay:pin||this.stopMotion?0:.36,duration:this.stopMotion?0:.22,onUpdate:()=>this.wake()})
-    this.onInspect();this.wake()
+  private track(g?:Glyph){
+    const next=this.inspectable?g:undefined
+    if(this.hovered?.id===next?.id)return
+    this.hovered=next;this.onInspect();this.wake()
   }
   idle(){this.unpin()}
-  unpin(){this.track(undefined,true)}
+  unpin(){this.track()}
   private listen(){
     const canvas=this.canvas
     const pos=(e:PointerEvent)=>{
@@ -530,29 +534,35 @@ export class Stage{
       if(!e.isPrimary||e.button!==0)return
       this.finish();this.unpin();this.velocity={x:0,y:0}
       const p=pos(e),hit=this.find(p,e.pointerType==='touch'?11:5)
-      const marker=this.markerAt(p)?.slot
+      const range=hit&&this.mode==='branch'?wordAt(hit,p,e.pointerType==='touch'?11:5):undefined
       const node=this.nodes.find(n=>n.id===hit?.id)
       const anchor=node&&hit?{x:hit.x,y:hit.y}:undefined
       const blend=!!(this.mode==='mix'&&this.handle&&distance(p,this.handle)<23)
       canvas.setPointerCapture(e.pointerId)
-      this.drag={p,last:p,hit,anchor,marker,blend,moved:false,shift:e.shiftKey,at:performance.now()}
+      this.drag={p,last:p,hit,anchor,range,blend,moved:false,shift:e.shiftKey,at:performance.now()}
     })
     canvas.addEventListener('pointermove',e=>{
       if(!e.isPrimary)return
       const p=pos(e),d=this.drag
       if(!d){
         if(e.pointerType==='touch')return
-        const g=this.find(p),marker=this.markerAt(p)
+        if(this.mode==='branch'){
+          if(canvas.style.cursor!=='text')canvas.style.cursor='text'
+          return
+        }
+        const g=this.find(p)
         const nearHandle=this.handle&&distance(p,this.handle)<21
-        canvas.style.cursor=nearHandle?'move':marker||g?.slot===-2?'pointer':g&&this.mode==='branch'?'grab':this.is3D?'grab':g?'pointer':this.mode==='branch'?'text':'default'
-        const item=g&&hits(this.c,g).find(x=>onGlyph(x,p,2))
-        this.track(nearHandle?undefined:item&&this.bank.has(item.text)?item:g)
+        canvas.style.cursor=nearHandle?'move':g&&g.slot!==-1?'pointer':this.is3D?'grab':'default'
+        if(this.inspectable){
+          const item=g&&hits(this.c,g).find(x=>onGlyph(x,p,2))
+          this.track(nearHandle?undefined:item&&this.bank.has(item.text)?item:g)
+        }
         return
       }
       if(!d.moved&&distance(d.p,p)<4)return
       if(!d.moved&&this.mode==='branch'&&d.anchor){
         this.checkpoint()
-        if(this.auto){this.auto=false;this.onUpdate()}
+        this.freezePlacement()
         gsap.killTweensOf(this.tween);this.tween.t=1;this.tween.intro=1
       }
       d.moved=true
@@ -570,6 +580,7 @@ export class Stage{
         const node=this.nodes.find(n=>n.id===d.hit!.id)!
         node.x=clamp((d.anchor.x+p.x-d.p.x)/this.W)
         node.y=clamp((d.anchor.y+p.y-d.p.y)/this.H)
+        node.flow=false;node.manual=true;this.invalidate()
       }
       d.last=p;d.at=now;this.wake()
     })
@@ -580,24 +591,19 @@ export class Stage{
       if(performance.now()-d.at>75)this.velocity={x:0,y:0}
       if(d.moved){
         if(this.mode==='branch'&&d.anchor)this.commit(false)
-        canvas.style.cursor=this.mode==='branch'&&!g?'text':'grab'
+        canvas.style.cursor=this.mode==='branch'?'text':'grab'
         this.wake();return
       }
       const node=this.nodes.find(n=>n.id===g?.id)
       if(d.blend)return
-      if(d.marker!==undefined){
-        if(this.focused&&this.slot===d.marker&&this.vec)this.show('mix')
-        else this.setSlot(d.marker)
-      }else if(g?.slot===-2)this.onSuggestion(g.text)
-      else if(this.mode==='branch'&&!g)this.write(p,undefined,d.shift)
-      else if(g){
-        const now=performance.now()
-        if(this.mode==='branch'&&node&&this.lastTap?.id===g.id&&now-this.lastTap.t<440){
-          this.lastTap=undefined;this.write({x:g.x,y:g.y},node);return
-        }
-        this.lastTap={id:g.id,t:now}
+      if(g?.slot===-2)this.onSuggestion(g.text)
+      else if(this.mode==='branch'){
+        if(node&&d.range&&!d.shift){
+          if(node.slot>=0)this.choose(node)
+          this.write(p,d.range)
+        }else if(!g||d.shift)this.write(p,undefined,d.shift)
+      }else if(g){
         if(g.slot>=0)this.choose(g)
-        if(!this.is3D)this.track(g,true)
       }else if(this.mode==='mix')this.mixAt(p)
       else if(this.focused)this.back()
     })
