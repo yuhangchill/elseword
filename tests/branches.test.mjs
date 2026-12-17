@@ -4,6 +4,8 @@ import {createCanvas} from '@napi-rs/canvas'
 import {fonts} from '../film/fonts.mjs'
 import {chooseFace,pointSize,prefix,drawGlyph,glyph} from '../src/ink.ts'
 import {flat,arrange,serialize,setup,pressureScore,route} from '../src/plane.ts'
+import {fitPage} from '../src/placement.ts'
+import {validBoard} from '../src/studio.ts'
 import {attachWord,writeAt} from '../src/selection.ts'
 import {forkOf,forkPage,forkAt,highlight} from '../src/relations.ts'
 import {pieces} from '../src/pieces.ts'
@@ -63,9 +65,7 @@ test('clicking into a branch stores a local span and retains an independent sibl
     for(const r of before){
       const q=after.find(s=>s.id===r.id&&s.start===r.start)
       close(q.y,r.y,r.word+' baseline '+w)
-      if(r.id===m.id&&r.start>=m.text.indexOf('sang')){
-        assert.ok(q.left>=r.left-.05&&q.left-r.left<=5.5*pointSize(w,h)+.05)
-      }else close(q.left,r.left,r.word+' left '+w)
+      close(q.left,r.left,r.word+' left '+w)
     }
     if(w>=1024)close(word('neighbors').left,word('mothers').left)
     const saved=JSON.stringify(nodes)
@@ -100,8 +100,7 @@ test('a growing clause keeps its anchor and never pushes an independent drop',()
     const target=runs.find(a=>a.id===n.id)
     const next=runs.find(a=>a.id===m.id&&a.word==='sang')
     close(target.left,r.left)
-    assert.ok(next.left>=left-.03,'continuation moved backward at '+i)
-    left=next.left
+    close(next.left,left,'continuation moved at '+i)
     assert.deepEqual(draft.find(q=>q.id===saved.id),saved)
   }
 })
@@ -151,4 +150,29 @@ test('scope is separate from the interface and the geometry is separate from wei
     assert.ok(Math.abs(pts[0].x-pts[1].x)>prev)
     prev=Math.abs(pts[0].x-pts[1].x)
   }
+})
+test('temporary reflow on a smaller screen preserves the original page through subsequent edits',()=>{
+  for(const sans of [true,false]){
+    chooseFace(sans)
+    const W=1440,H=810
+    const {nodes,put,m,b}=exercise(W,H)
+    put('mothers',clause,m.id,[b.index])
+    nodes[0].frame=[W,H,sans]
+    const original=flat(c,nodes,W,H),saved=JSON.stringify(nodes)
+    for(const [w,h] of [[1440,810],[1360,705],[1536,960],[1080,760],[820,1040],[390,820],[840,390],[320,640],[360,295]]){
+      const page=fitPage(c,nodes,w,h)
+      checkInk(flat(c,page,w,h),w,h,'fit '+w)
+      assert.equal(JSON.stringify(nodes),saved)
+      const old=flat(c,page,w,h)
+      assert.ok(writeAt(c,page,w,h,{x:w*.68,y:h*.16},'New text',true))
+      assert.deepEqual(flat(c,page.slice(0,-1),w,h),old)
+      page[0].frame=[w,h,sans]
+      const copy=JSON.parse(JSON.stringify(page))
+      assert.ok(validBoard(copy))
+      const back=fitPage(c,copy,W,H)
+      assert.deepEqual(flat(c,back.slice(0,nodes.length),W,H),original)
+      checkInk(flat(c,back,W,H),W,H,'returned '+w)
+    }
+  }
+  chooseFace(true)
 })

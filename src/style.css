@@ -340,3 +340,15 @@ body:has(#sheet:is(.library,.credit)[open]) #detail{visibility:hidden}
  #sheet:is(.library,.credit,.settings,.about,.utility){max-height:calc(100dvh - 106px)}
  #sheet.library .choices{max-height:calc(100dvh - 154px)}
 }
+#sheet.settings .options.speech{display:flex;gap:20px}
+#sheet.settings .options.speech button{width:auto;gap:5px}
+#sheet.settings .options.speech button:after{display:none}
+#sheet.settings #voiceStatus{margin-top:4px;color:#969696;line-height:1.45}
+#dictate span:empty{display:none}
+#dictate[aria-pressed=true]{color:white}
+#dictate[aria-pressed=true] svg{filter:drop-shadow(0 0 2px #fff7)}
+body.dictating #dictate{font-size:11px;letter-spacing:.01em;color:#eee;font-variant-numeric:tabular-nums}
+@media(max-width:720px){
+ body.dictating #utils button:not(#dictate){display:none}
+ body.dictating #dictate{max-width:35vw}
+}

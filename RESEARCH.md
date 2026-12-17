@@ -51,3 +51,23 @@ The contact sheet, For the record, The recording, The kitchen window, The platfo
 [Lexical substitution](https://aclanthology.org/S07-1009/) depends on context. [Semantic composition](https://aclanthology.org/P08-1028/) admits several operations. [Multilingual sentence embeddings](https://aclanthology.org/2020.emnlp-main.365/) make comparison across languages possible. Elseword normalizes a weighted sum of 384-dimensional embeddings and searches a finite vocabulary.
 
 The small matrix in an open fork shows the first twelve signed coordinates of a vector. Depth also serves legibility. The encoder sees alternatives in isolation. Surrounding text is available when a candidate is read in context. A cosine score cannot establish grammatical fit or tell the writer that a word is better. Read the whole sentence to decide.
+
+## When should the page wait?
+
+[Chen et al. (2022)](https://aclanthology.org/2022.naacl-main.60/) examine the trade-off between delay and accuracy in streaming disfluency detection. Here the word *um* illustrates the problem. One more keystroke can turn it into *umb…*. The page waits for a boundary, dims the likely pause and retracts whole characters from the end. The underlying input stays intact. The 260 ms hold and the following steps are interaction choices.
+
+A restart is a different event. *Cold* and *quiet* can both be meaningful. A strong repair cue licenses a second reading. [The syntax model](SYNTAX.md) separately asks which word the alternatives might modify. A late answer can only affect the browsing highlight. A recognizer may already have discarded a pause before Elseword sees the text.
+
+## Where does the next line land?
+
+Imagine three attempts that begin in the same place. Perfect alignment emphasizes a list. Independent jitter can put the second and third attempts almost on top of the same vertical. A strict left-right alternation can draw a staircase. We wanted the reader to notice the shared beginning first and the slight irregularity second.
+
+[Mitchell’s best-candidate method, page 3](https://my.eng.utah.edu/~cs6965/papers/p157-mitchell.pdf) suggests a useful sequence of operations. Draw several candidates, compare each with existing samples, then keep one. [Bridson’s Poisson disk algorithm](https://www.cs.ubc.ca/~rbridson/docs/bridson-siggraph07-poissondisk.pdf) enforces a minimum separation. [Yuksel’s sample elimination](https://www.cemyuksel.com/research/sampleelimination/) starts from a larger set and removes samples. A sentence has a different constraint. Its first marks are already on the page.
+
+[Elseword’s rule](src/placement.ts) works in one dimension, along the baseline. Only automatically added alternatives get this treatment.
+
+1. Seed the generator with the parent ID, start offset, alternative index and anchored text. Propose eleven horizontal offsets in em. The sum of two uniforms produces a triangular density centered at the anchor.
+2. Give each candidate a small random cost and a quadratic cost for distance from the anchor. Add a shallow bell-shaped penalty at the origin and a stronger one at each of the last five sibling offsets. Recent siblings count more. A weaker penalty at the reflection of the most recent offset discourages a perfect mirror.
+3. Keep the lowest-cost candidate. Add up to 0.0525 em of vertical variation. Check the occupied runs of text line by line. A page edge or a collision can override the proposal. Save the result.
+
+This is a soft preference. It permits nearby lines and two successive starts on the same side. It uses no Fourier transform and makes no claim about a blue-noise spectrum. At fixed settings the [5,000-pair check](tests/writing.test.mjs) put 4,052 second starts on the other side. Only 351 pairs fell within 0.09 em of an exact reflection, and one pair repeated an offset within 0.22 em. The test measures proposed offsets before collision handling. These numbers describe this choice of parameters. No reader study has established a preferred distribution.

@@ -165,7 +165,8 @@ test('a click identifies an occurrence, with no global blank space',()=>{
   assert.ok(Math.abs(pointSize(W,H)-.8*H*.027)<.001)
   const initial=get('I'),anchor=get('why'),first=get('That')
   const attached=fork('why','for which')
-  assert.ok(Math.abs(get('I').x-initial.x-(attached.w-anchor.w))<.03)
+  assert.ok(attached.w>anchor.w)
+  assert.equal(get('I').x,initial.x)
   assert.deepEqual(get('why').x,anchor.x)
   const after=get('I')
   fork('not','never')
@@ -221,7 +222,7 @@ test('annotation uses actual signed dimensions and does not draw a waveform',()=
   drawGlyph(noDecorations,glyph(c,'words',50,22,16,'a'))
 })
 
-test('new alternatives reserve only the widest continuation, even on a second click',()=>{
+test('successive readings at one anchor never move its original continuation',()=>{
   const W=1920,H=861,n=setup(c,pieces.find(p=>p.id==='scope').script,W,H)
   const layout=()=>flat(c,n,W,H).glyphs
   const box=text=>inkBoxes(layout()).find(r=>r.text===text)
@@ -234,7 +235,7 @@ test('new alternatives reserve only the widest continuation, even on a second cl
   const first=box('I')
   add('why','on account of which')
   const next=box('I')
-  assert.ok(next.x>first.x)
+  assert.deepEqual(next,first)
   assert.equal(add('why','for which'),undefined)
   add('why','how')
   assert.deepEqual(box('I'),next)

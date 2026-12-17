@@ -8,22 +8,7 @@ export const mid=(n:number)=>Math.floor((n-1)/2)
 export const equal=(n:number)=>Array(n).fill(1/n) as number[]
 export const unit=(n:number,i:number)=>Array.from({length:n},(_,k)=>+(k===i))
 
-// Only remove narrow, recognizable patterns. The original always remains available.
-export function cleanBreaths(input:string){
-  const quotations:string[]=[]
-  return input.replace(/「[^」]*」|“[^”]*”|‘[^’]*’|"[^"]*"/gu,s=>{
-      quotations.push(s)
-      return '\uE000'+(quotations.length-1)+'\uE001'
-    })
-    .replace(/(^|[\s，。！？、,!?；：…]|(?<=[\u3400-\u9fff]))(?:然后[\s，、,。…]*){2,}/gu, '$1')
-    .replace(/(?:[呃嗯][\s，、,…]*){2,}/gu,'')
-    .replace(/(^|[\s，、,；。！？：…])(?:额[\s，、,…]*){2,}(?=$|[\s，、,…]|(?<=[\s，、,…]))/gu,'$1')
-    .replace(/(^|[\s，、,；。！？：…])呃(?:[\s，、,…]+|$)/gu,'$1')
-    .replace(/(^|,\s*|\s)(?:(?:u+h+|u+m+|e+rm+|u+hm+)\b[\s,…]*)+/gi,(_,a:string)=>a?' ':'')
-    .replace(/(^|\s)(?:and\s+then[,\s]+){2,}/gi,'$1')
-    .replace(/[ \t]{2,}/g,' ').replace(/\s+([，、。！？.,!?])/g,'$1').trim()
-    .replace(/\uE000(\d+)\uE001/gu,(s,i)=>quotations[Number(i)]??s)
-}
+export {cleanBreaths} from './breaths.ts'
 export function parsePhrase(input:string):Phrase{
   if(input.length>900)throw Error('length')
   const slots:string[][]=[],chunks:Chunk[]=[]

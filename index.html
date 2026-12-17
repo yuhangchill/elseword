@@ -4,6 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#000000">
+  <!-- Learned syntax weights and tag tables. CC BY-SA 4.0.
+       UD English EWT and UD Chinese GSDSimp r2.18, adapted for Elseword.
+       https://github.com/yuhangchill/elseword/blob/v1.2.0/SYNTAX.md
+       https://creativecommons.org/licenses/by-sa/4.0/ -->
   <title>Elseword · 叠言</title>
   <meta name="description" content="Begin a sentence. At the point where you change your mind, write two ways forward. 一句话说到一半，从这里分叉。">
   <link rel="icon" href="./mark.svg" type="image/svg+xml">
@@ -43,6 +47,7 @@
       <button data-view="layer"><span data-en="Layer" data-zh="叠写"></span></button>
     </div>
     <div id="utils">
+      <button id="dictate" hidden aria-pressed="false"><i data-icon="mic"></i><span></span></button>
       <button id="sound" aria-pressed="false"><i class="pulse"><b></b><b></b><b></b><b></b><b></b></i><span hidden></span></button>
       <button id="save" data-label="Export|导出"><i data-icon="save"></i></button>
       <button id="full" data-label="Full screen|全屏"><i data-icon="full"></i></button>

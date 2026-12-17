@@ -4,7 +4,7 @@ import type {Ctx,Run,Glyph,Layout} from './ink.ts'
 import {color,hitWord} from './ink.ts'
 import type {Span} from './selection.ts'
 
-export type Fork={key:string,slot:number,ids:string[],anchor?:Span}
+export type Fork={key:string,slot:number,ids:string[],anchor?:Span,support?:Span|null}
 const same=(a:Span,b:Span)=>a.id===b.id&&a.start===b.start&&a.end===b.end
 const parentSpan=(n:Placed):Span|undefined=>n.within&&n.parent?{id:n.parent,start:n.within[0],end:n.within[1]}:undefined
 
@@ -15,7 +15,7 @@ export function forkOf(nodes:Placed[],id:string,start?:number):Fork|undefined{
   const n=nodes.find(a=>a.id===id)
   if(!n||n.slot<0)return
   const family=nodes.filter(a=>a.slot===n.slot)
-  const child=family.find(a=>a.parent===id&&a.within&&a.within[0]===start)
+  const child=family.find(a=>a.parent===id&&a.within&&start!==undefined&&a.within[0]<=start&&a.within[1]>start)
   const anchor=parentSpan(child??n)
   if(anchor){
     const peers=family.filter(a=>{const r=parentSpan(a);return r&&same(r,anchor)})
@@ -51,10 +51,15 @@ export function forkPage(base:Layout,f:Fork):Layout{
     const g=base.glyphs.find(g=>g.id===id)
     if(!g)continue
     if(!i&&f.anchor){
-      const r=g.runs.find(r=>r.start===f.anchor!.start)
-      if(!r)continue
-      glyphs.push({...g,x:g.x+r.x,y:g.y+r.y,w:r.w,h:g.size*1.055,index:i,
-        text:r.text,lines:[r.text],runs:[{...r,x:0,y:0}]})
+      const {start,end}=f.anchor
+      const runs=g.runs.filter(r=>r.start<end&&r.end>start)
+      if(!runs.length)continue
+      const left=Math.min(...runs.map(r=>r.x-r.w/2)),right=Math.max(...runs.map(r=>r.x+r.w/2))
+      const top=runs[0].y,bottom=runs.at(-1)!.y
+      const x=(left+right)/2,y=(top+bottom)/2
+      const text=g.text.slice(start,end)
+      glyphs.push({...g,x:g.x+x,y:g.y+y,w:right-left,h:bottom-top+g.size*1.055,index:i,
+        text,lines:[text],runs:runs.map(r=>({...r,start:r.start-start,end:r.end-start,x:r.x-x,y:r.y-y}))})
     }else glyphs.push({...g,index:i})
   }
   return {glyphs}
@@ -68,8 +73,13 @@ export function relation(labels:Glyph[],f:Fork,relations?:string[][]){
   const keep=(g:Glyph,r:Run)=>{ink.add(r);anchors.push({g,r})}
   for(const g of members)for(const r of g.runs){
     if(g.id===f.anchor?.id){
-      if(r.start===f.anchor.start)keep(g,r)
+      if(r.start<f.anchor.end&&r.end>f.anchor.start)keep(g,r)
     }else ink.add(r)
+  }
+  if(f.support){
+    const h=f.support
+    const g=labels.find(l=>l.id===h.id)
+    if(g)for(const r of g.runs)if(r.start<h.end&&r.end>h.start)keep(g,r)
   }
   if(!f.anchor&&members.length){
     const first=labels.indexOf(members[0]),last=labels.indexOf(members.at(-1)!)
@@ -84,7 +94,8 @@ export function relation(labels:Glyph[],f:Fork,relations?:string[][]){
         break
       }
     }
-    if(!anchors.length){
+    // A null result is an explicit abstention for a personal page.
+    if(!anchors.length&&f.support!==null){
       const l=before?.runs.findLast(lexical),r=after?.runs.find(lexical)
       if(before&&l)keep(before,l)
       if(after&&r)keep(after,r)

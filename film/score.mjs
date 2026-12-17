@@ -30,7 +30,7 @@ const credits=[
   [5.04,'同一个和弦，两种声音。上行选自西沃德的建议稿。','The same chords, two voices. The upper phrases come from Seward’s proposed ending.'],
   [11.55,'林登·约翰逊   ·   记者会答问，1965 年 3 月 13 日','Lyndon B. Johnson   /   News conference, 13 March 1965'],
   [16.22,'他只多说了一个词。','He added a single word.'],
-  [18.72,'试写   ·   点在 why 上，后半句给新写法让出位置。','A variation   /   Click “why” and the words after it make room.'],
+  [18.72,'试写   ·   点在 why 上，原句不动，新写法接在下面。','A variation   /   Click “why” to write underneath it. The sentence holds still.'],
   [21.6,'欧阳修   ·   《醉翁亭记》','Ouyang Xiu   /   The Pavilion of the Old Drunkard'],
   [26.58,'四季的景象在这里读成同一句。','Four seasons share an ending.'],
   [29.24,'念家   ·   叠言原创，虚构口述','Homesick   /   Fictional transcript, Elseword'],
@@ -73,8 +73,7 @@ function forkWord(c,stage,word,value){
   const branch=attachWord(c,nodes,W,H,{id:parent.id,start:0,end:word.length},value)
   const result=flat(c,nodes,W,H)
   const ink=result.glyphs.find(g=>g.id===branch.id)
-  const move=motion(stage.plane,layout(result.glyphs.filter(g=>g!==ink)))
-  return {move,ink}
+  return {ink}
 }
 export function film(c){
   chooseFace(true)
@@ -138,9 +137,7 @@ export function film(c){
         const n=clamp(Math.floor((t-19.05)*11),0,g.text.length)
         const word=g.text.slice(0,n)
         const width=measure(c,word,face(fs))
-        const fraction=clamp((t-19.05)*11/g.text.length)
-        const shift=clamp((fraction*g.w-measure(c,'why',face(fs)))/(g.w-measure(c,'why',face(fs))))
-        all(c,writing.move(sine(shift)))
+        all(c,scope.plane)
         if(word)drawGlyph(c,glyph(c,word,left(g)+width/2,g.y,fs,g.id,0,1))
         if(t<20.15)caret(c,left(g)+width+2,g.y)
       }

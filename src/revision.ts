@@ -1,7 +1,7 @@
 import {cleanBreaths,parsePhrase} from './logic.ts'
 import {compactScript} from './shared.ts'
 
-const cue=/\s*(?:[，,、。；;—–-]\s*)?(?:(?:或者说|或者)?(?:更)?(?:准确|确切|具体|恰当)(?:地|的)?(?:来说|来讲|说|讲)|或者说|换句话说|不对[，,]?\s*(?:应该说)?|我是说|\bor\s*,?\s*(?:rather|more (?:precisely|accurately))\b|\bmore precisely\b|\bou plutôt\b|\bI mean\b|\bthat is to say\b)\s*[，,、：:—–-]?\s*/iu
+const cue=/\s*(?:[，,、。；;—–-]\s*)?(?:(?:或者说|或者)?(?:更)?(?:准确|确切|具体|恰当)(?:地|的)?(?:来说|来讲|说|讲)|或者说|或者說|換句話說|更準確地說|换句话说|不对[，,]?\s*(?:应该说)?|我是说|\bor\s*,?\s*(?:rather|more (?:precisely|accurately))\b|\bmore precisely\b|\bou plutôt\b|\bI mean\b|\bthat is to say\b)\s*[，,、：:—–-]?\s*/iu
 const boundary=/[，。！？；：,\n;:!?—–.…]\s*/gu
 const han=/[\p{Script=Han}]/u
 
@@ -31,25 +31,47 @@ function parallel(text:string,masked:string,original:string){
   }
 }
 
+// In speech the noun can arrive after both of its modifiers. Keep that
+// noun in place, with or without the commas inserted by a recognizer.
+function resumedFrame(text:string){
+  const en=text.match(/^(.*\b(?:the|a|an|his|her|my|our|your|their|this|that)\s+)([\p{L}'’-]+)\s*,?\s+(or (?:rather|more precisely|more accurately))\s*,?\s+(?:(a|an|the)\s+)?([\p{L}'’-]+),?\s+([\p{L}][^.!?]*[.!?]?)$/iu)
+  if(en){
+    const [,lead,first,cue,repeated,second,tail]=en
+    const article=lead.trimEnd().split(/\s/).at(-1)
+    if(repeated&&article?.toLowerCase()!==repeated.toLowerCase())return
+    if(first.toLowerCase()===second.toLowerCase()||/^(?:and|or|one|to|for|of|is|are|was|were|that|who|which|in|on|at|with|if|by|had|has|from|would|could|can|will|where|when|why)\b/i.test(tail))return
+    if(/^(?:the|a|an|it|i|this|that|he|she|they|you|we|not|very|more|less)$/i.test(second))return
+    if(first.toLowerCase()===tail.split(/\s/)[0].toLowerCase())return
+    return {script:lead+'['+first+'|'+second+'] '+tail,cue}
+  }
+  const zh=text.match(/^(.+(?:一[片阵陣朵杯首座个個种種]|那[片个個种種]|这[片个种]|這[片個種]|有[点點]|很))([\p{Script=Han}]{1,4}?)的?[，,]?\s*(或者[说說]|更[准準][确確]地[说說])[，,]?\s*([\p{Script=Han}]{1,4})[，,]?(的[^，,。！？]+[。！？]?)$/u)
+  if(zh)return {script:zh[1]+'['+zh[2]+'|'+zh[4]+']'+zh[5],cue:zh[3]}
+}
+
 // Only propose a reading. Keep the untouched input for inspection or rollback.
-export function suggestRepair(raw:string){
-  const text=cleanBreaths(raw)
+export function suggestRepair(raw:string,trim=true){
+  const text=trim?cleanBreaths(raw):raw.trim()
   if(!text||/[\[\]|]/u.test(text))return
   // Quoting another person's hesitation should never split the quote.
   const masked=text.replace(/「[^」]*」|“[^”]*”|‘[^’]*’|"[^"]*"/gu,s=>'·'.repeat(s.length))
   const m=cue.exec(masked)
   if(!m)return parallel(text,masked,raw)
-  if(!m.index)return
+  if(!m.index||/\bI mean\s+(?:it|what I|that|to)\b/i.test(masked))return
+  const frame=resumedFrame(text)
+  if(frame){
+    const script=compactScript(frame.script)
+    try{return {script,choices:parsePhrase(script).slots[0],cue:frame.cue,original:raw,kind:'repair' as const}}catch{return}
+  }
   const before=text.slice(0,m.index).trimEnd().replace(/,\s*(?:though|actually|well|you know|I suppose)$/iu,'').replace(/[,，。、;；—–-]+$/u,'').trimEnd()
   const after=text.slice(m.index+m[0].length).trim()
   if(!before||!after)return
-  let end=after.search(/[。！？!?]|\.(?=\s|$)|[，,]\s*(?:所以|因此|后来|从那以后|于是|这才|而且|连|尽管|以至于|because |so that |when )/iu)
+  let end=after.search(/[。！？!?]|\.(?=\s|$)|[，,]\s*(?:所以|因此|后来|从那以后|于是|这才|而且|连|尽管|以至于|好像|就像|仿佛|because |so that |when |that |which |who |where |under |in |on |by |at )/iu)
   if(/^[—–]/.test(m[0].trim())){
     const d=after.search(/\s*[—–]/)
     if(d>0&&(end<0||d<end))end=d
   }
   let right=(end<0?after:after.slice(0,end)).trim()
-  let suffix=end<0?'':after.slice(end).replace(/^\s*[—–]\s*/,' ')
+  let suffix=end<0?'':after.slice(end).replace(/^(?:\s*[—–]\s*|,\s*(?=that |under |in |on |by |at ))/i,' ')
   if(!right)return
   const boundaries=[...before.matchAll(boundary)].map(a=>a.index!+a[0].length).reverse()
   let offset=boundaries[0]??0
@@ -67,7 +89,7 @@ export function suggestRepair(raw:string){
   const firstWords=before.split(/\s+/).slice(0,2).join(' ').toLowerCase()
   if(!offset&&!han.test(text)&&firstWords.includes(' ')&&right.toLowerCase().startsWith(firstWords))offset=0
   else if(!offset){
-    const predicate=/(?:我(?:才)?(?:想起|想念|觉得|希望|舍不得|以为)|显得|想要|感到|就是|的是|是一种|是|\b(?:was |were |felt |seemed |wanted |is |to be ))/giu
+    const predicate=/(?:我(?:才)?(?:想起|想念|觉得|希望|舍不得|以为)|显得|想要|感到|就是|的是|是一种|是|\b(?:was |were |felt |seemed |looked |sounded |wanted |remembered |remember |heard |saw |is |to be ))/giu
     const lead=[...before.matchAll(predicate)].at(-1)
     if(lead)offset=lead.index!+lead[0].length
     else offset=before.match(/^(?:He|She|They|It|We|You|I)\s+(?:(?:also|really|even|simply|just)\s+)?/iu)?.[0].length??0

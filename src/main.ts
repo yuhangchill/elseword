@@ -1,4 +1,6 @@
 import './style.css'
+import {Dictation} from './dictation.ts'
+import type {Spoken} from './audio.ts'
 import {isProse,suggestRepair} from './revision.ts'
 import {gsap} from 'gsap'
 import {pieces,translatedRate,sourceOf} from './pieces.ts'
@@ -9,7 +11,7 @@ import {cleanBreaths,parsePhrase} from './logic.ts'
 import type {Vec} from './logic.ts'
 import {el,all,get,set,two,drawUI,icon,toast,safe} from './ui.ts'
 import {chooseFace,isSans,han} from './ink.ts'
-import {writeSheet,exportSheet,personal,versions,remember} from './studio.ts'
+import {writeSheet,exportSheet,personal,versions,remember,keepUnplaced} from './studio.ts'
 import {translations} from './words.ts'
 import {scopes,candidates} from './candidates.ts'
 import type {Scope} from './candidates.ts'
@@ -29,6 +31,9 @@ const findPiece=(hash:string)=>{
 }
 chooseFace(get('face')!=='serif')
 const s=new Stage(findPiece(location.hash.slice(1)))
+const voice=new Dictation(s,t)
+s.trim=get('trim')!=='off'
+s.autoBranch=get('automatic')!=='off'
 const savedScope=get('scope') as Scope
 s.configure(scopes.includes(savedScope)?savedScope:'all',Number(get('spread'))||.72)
 const action=el('#action'),detail=el('#detail'),probe=el('#probe')
@@ -101,13 +106,15 @@ function about(){
   <p>${t('You start a sentence. Halfway through, two endings occur to you. Keep both where the thought divided.','说到半句，忽然有了两种结尾。在念头分开的地方，把它们都留下。')}</p>
   <h3>2D</h3>
   <p>${t('Click anywhere to write. Click a word to branch, even inside a branch. Enter commits, Esc cancels. Drag to move. Shift-click starts another group.','点空白落笔，点词分叉，分支里还能再分。回车落字，Esc 放弃。拖动移位，Shift 点按另起一组。')}</p>
+  <p>${t('Later additions find an empty line. Arrange previews a reading layout. Switch it off to recover your placements. Settings includes local dictation.','后来写的字另找空行。点「排齐」预览，再点「手写位置」返回。可在设置中启用本机听写。')}</p>
   <h3>3D</h3>
   <p>${t('Drag to turn. Hover to trace a phrase back to the word it changes. Double-click that fork to open it. Drag the cross to mix, Esc to return.','拖动旋转，悬停看分支与它修饰的词。双击这处分叉展开，拖十字调权重，Esc 返回。')}</p>
   <p>${t('Word positions set the turn of the page. Only nearby words use MiniLM similarity. Hover inside an open fork for 12 of 384 coordinates.','词在纸面的位置决定弯转。近邻按 MiniLM 余弦相似度排列。展开后悬停，可看 384 维中的前 12 维。')}</p>
   <h3>${t('Line / Layer','原句 / 叠写')}</h3>
   <p>${t('Line keeps the source. Layer brings a chosen reading together letter by letter. Your drafts stay in this browser.','「原句」保留原文。「叠写」逐字收合一条读法。你的草稿保存在当前浏览器里。')}</p>
-  <p class="micro">${t('W New    F Type    1–4 Views','W 新写    F 字体    1–4 视图')}</p>
-  <div class="sources"><a href="https://github.com/yuhangchill/elseword${zh?'/blob/main/README.zh-CN.md':''}" target="_blank" rel="noreferrer">${t('Project & sources','项目与出处')} ${icon('up')}</a></div>`,'about')
+  <p class="micro">${t('W New   A Arrange   1–4 Views','W 新写   A 排齐   1–4 视图')}</p>
+  <div class="sources"><a href="https://github.com/yuhangchill/elseword${zh?'/blob/main/README.zh-CN.md':''}" target="_blank" rel="noreferrer">${t('Project & sources','项目与出处')} ${icon('up')}</a>
+  <a href="https://github.com/yuhangchill/elseword/blob/v1.2.0/SYNTAX.md" target="_blank" rel="noreferrer">${t('Syntax model · UD · CC BY-SA 4.0','句法模型 · UD · CC BY-SA 4.0')} ${icon('up')}</a></div>`,'about')
 }
 el('#info').onclick=about
 function note(){
@@ -132,7 +139,7 @@ function fresh(){
 el('#write').onclick=fresh
 el('#save').onclick=()=>exportSheet(s,t,open)
 el('#watch').onclick=()=>{
-  open(`<video playsinline controls preload="metadata" aria-label="Elseword" src="./elseword.mp4?v=1.1.0"></video>`,'film')
+  open(`<video playsinline controls preload="metadata" aria-label="Elseword" src="./elseword.mp4?v=1.2.0"></video>`,'film')
   const video=el<HTMLVideoElement>('video')
   video.addEventListener('error',()=>{el('#sheetContent').innerHTML=`<p style="padding:60px">${t('The film is also available on the','影片也可以从这里观看')} <a href="https://github.com/yuhangchill/elseword/releases/latest" target="_blank" rel="noreferrer">GitHub Release</a>.</p>`})
   void video.play().catch(()=>{})
@@ -157,7 +164,7 @@ document.addEventListener('fullscreenchange',()=>{
 function showMode(view:Mode){
   panel=false;near.hidden=true
   if(view==='spatial'&&s.mode==='mix'){s.back();return}
-  if(view==='branch'&&s.mode==='branch')return
+  if(view==='branch'&&s.mode==='branch'){if(s.auto)s.arrange();return}
   if(view!==s.mode){vecInspect='';selection='';s.show(view)}
 }
 all('[data-view]').forEach(b=>b.onclick=()=>showMode(b.dataset.view as Mode))
@@ -170,7 +177,27 @@ function settings(){
     <div class="options">${scopes.map((id,i)=>`<button data-scope="${id}" aria-pressed="${s.scope===id}">${labels[i]}</button>`).join('')}</div>
     <label for="spread">${t('Axis scale','坐标轴范围')}<output class="micro" for="spread">${Math.round(s.spread*100)}%</output></label>
     <input id="spread" type="range" min="50" max="100" step="1" value="${Math.round(s.spread*100)}">
+    <h3>${t('While writing','落笔时')}</h3>
+    <div class="options">
+      <button id="trimLive" aria-pressed="${s.trim}">${t('Trim fillers','去掉气口')}</button>
+      <button id="autoBranch" aria-pressed="${s.autoBranch}">${t('Branch on restarts','改口时自动分叉')}</button>
+    </div>
+    <h3>${t('On-device dictation','本机听写')}</h3>
+    <div class="options speech">${['','english','chinese'].map((lang,i)=>`<button data-voice="${lang}" aria-pressed="${voice.language===lang}">${[t('Off','关'),'English','中文'][i]}</button>`).join('')}</div>
+    <p id="voiceStatus">${voice.description}</p>
     `,'settings')
+  voice.render()
+  el('#trimLive').onclick=()=>{
+    s.trim=!s.trim;set('trim',s.trim?'on':'off');el('#trimLive').setAttribute('aria-pressed',String(s.trim))
+  }
+  el('#autoBranch').onclick=()=>{
+    s.autoBranch=!s.autoBranch;set('automatic',s.autoBranch?'on':'off');el('#autoBranch').setAttribute('aria-pressed',String(s.autoBranch))
+  }
+  all('[data-voice]').forEach(b=>b.onclick=()=>{
+    const lang=b.dataset.voice as Spoken|''
+    voice.configure(lang)
+    all('[data-voice]').forEach(a=>a.setAttribute('aria-pressed',String(a===b)))
+  })
   all('[data-language]').forEach(b=>b.onclick=()=>{
     zh=Number(b.dataset.language);set('lang',zh?'zh':'en')
     drawUI(zh);soundLabel();update();inspect();settings()
@@ -234,6 +261,7 @@ function infer(){
 function update(){
   const p=s.piece,i=collectionIndex(p.id)
   document.body.dataset.mode=s.mode
+  voice.render()
   document.body.classList.toggle('compactField',s.compact)
   el('#position').textContent=i<0?'✳':two(i+1)+' / '+two(pieces.length)
   el('#title').textContent=p.title[zh]
@@ -253,14 +281,14 @@ function update(){
   el('#source').onclick=note
   const touch=matchMedia('(hover:none)').matches
   if(s.mode==='branch'){
-    const type=t('Click a word to branch','点一个词分叉')
-    const proposal=p.id==='draft'&&s.nodes.length===1?suggestRepair(p.line):undefined
+    const type=s.auto?t('Reading layout','整理预览'):t('Click a word to branch','点一个词分叉')
+    const proposal=p.id==='draft'&&s.nodes.length===1?suggestRepair(p.line,s.trim):undefined
     action.innerHTML=`${!touch&&!empty?'<span class="hint">'+type+'</span>':''}
       ${p.id!=='draft'?`<button id="replay">${icon('reset')}${t('Replay','重读')}</button>`:''}
       <button id="text">${t('Text','文本')}</button>
       ${proposal?`<button id="tryRepair">${proposal.kind==='parallel'?t('Compare clauses','试拆并列'):t('Show revision','试拆改口')}</button>`:''}
       ${!empty&&p.id==='draft'?`<button id="group" aria-pressed="${s.newGroup}">${s.newGroup?t('Click to place','点按落字'):t('New group','另起一组')}</button>`:''}
-      ${!empty&&p.id==='draft'?`<button id="arrange" aria-pressed="${s.auto}">${t('Arrange','排齐')}</button>`:''}
+      ${!empty&&p.id==='draft'?`<button id="arrange" aria-pressed="${s.auto}">${s.auto?t('As written','手写位置'):t('Arrange','排齐')}</button>`:''}
       ${s.canUndo?`<button id="undoPlace" aria-label="${t('Undo','撤销')}" title="${t('Undo','撤销')}">${icon('reset')}</button>`:''}`
     if(el('#replay'))el('#replay').onclick=()=>s.replay()
     if(proposal)el('#tryRepair').onclick=()=>writer(personal(proposal.script,proposal.original))
@@ -270,8 +298,11 @@ function update(){
     if(el('#undoPlace'))el('#undoPlace').onclick=()=>s.undo()
   }
   if(s.mode==='line'){
-    action.innerHTML=cleanBreaths(p.line)!==p.line?`<button id="trim">${s.clean?icon('reset')+t('Restore original','还原口述'):t('Trim fillers','去掉气口')+icon('right')}</button>`:
-      `<button id="unfurl">${t('Unfold the line','展开分叉')} ${icon('branch')}</button>`
+    const n=s.sources.length
+    const cycle=n>1?`<button id="cycleSource">${t('Original','原话')} ${s.sourceIndex+1} / ${n} ${icon('right')}</button>`:''
+    action.innerHTML=cycle+(cleanBreaths(s.currentSource)!==s.currentSource?`<button id="trim">${s.clean?icon('reset')+t('Restore original','还原口述'):t('Trim fillers','去掉气口')+icon('right')}</button>`:
+      `<button id="unfurl">${t('Unfold the line','展开分叉')} ${icon('branch')}</button>`)
+    if(n>1)el('#cycleSource').onclick=()=>{s.sourceIndex=(s.sourceIndex+1)%n;s.clean=false;s.show('line',true)}
     if(el('#trim'))el('#trim').onclick=()=>{s.clean=!s.clean;s.show('line',true)}
     if(el('#unfurl'))el('#unfurl').onclick=()=>showMode('branch')
   }
@@ -364,13 +395,17 @@ let hideClock:number
 function controls(){
   document.body.classList.remove('sleep')
   clearTimeout(hideClock);hideClock=window.setTimeout(()=>{
-    if(sheet.open||!near.hidden||el('button:focus-visible')||el('input[type="range"]:focus-visible'))return
+    if(voice.busy||sheet.open||!near.hidden||el('button:focus-visible')||el('input[type="range"]:focus-visible'))return
     document.body.classList.add('sleep');s.idle()
   },3900)
 }
 for(const evt of ['pointermove','pointerup','pointerdown','keydown','focusin'])window.addEventListener(evt,controls,{passive:true})
 sheet.addEventListener('close',controls)
 s.stage.addEventListener('pointerdown',()=>{panel=false;near.hidden=true})
+s.onOverflow=raw=>{
+  toast(keepUnplaced(raw)?t('No clear line here. Your words are saved in Text.','没有空行，文字已留在「文本」里。'):
+    t('Open Text to recover these words before leaving the page.','离开网页前，请到「文本」取回这段文字。'))
+}
 s.onPersist=p=>{
   history.replaceState(null,'','#'+p.id)
   if(p.id==='draft'&&!remember(p))toast(t('Local saving is unavailable. Export a copy.','无法本地保存，请导出一份。'))
@@ -389,11 +424,14 @@ s.onUpdate=()=>{update();inspect()}
 s.onInspect=inspect
 s.onBlend=()=>{renderRanks();inspect()}
 window.addEventListener('keydown',e=>{
-  if(sheet.open||e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.isComposing||e.altKey)return
+  if(sheet.open||e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.isComposing)return
+  if(e.altKey&&e.key==='Enter'&&s.mode==='branch'){e.preventDefault();if(!e.repeat)void voice.toggle();return}
+  if(e.altKey)return
   if(e.metaKey||e.ctrlKey){
     if(e.key.toLowerCase()==='z'){e.preventDefault();s.undo(e.shiftKey)}
     return
   }
+  if(e.key.toLowerCase()==='a'&&s.piece.id==='draft'&&s.mode==='branch'&&s.nodes.length){e.preventDefault();s.arrange();return}
   if(e.key==='Escape'){if(!panel)s.back();panel=false;near.hidden=true}
   if(e.key.toLowerCase()==='f')chooseFont(!isSans(),true)
   if(e.key==='w'||e.key==='W'){e.preventDefault();fresh();return}
@@ -411,7 +449,7 @@ window.addEventListener('hashchange',()=>change(findPiece(location.hash.slice(1)
 async function load(){
   failed=false
   try{
-    const response=await fetch('./lexicon.f32?v=1.1.0')
+    const response=await fetch('./lexicon.f32?v=1.2.0')
     if(!response.ok)throw Error('lexicon')
     const buffer=new Float32Array(await response.arrayBuffer())
     mean=indexEmbeddings(buffer,s.bank)

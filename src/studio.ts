@@ -3,7 +3,11 @@ import {compactScript} from './shared.ts'
 import {parsePhrase,cleanBreaths,flatten} from './logic.ts'
 import {el,get,set,safe,icon,all,toast,download} from './ui.ts'
 import type {Stage} from './stage.ts'
+import {flat,setup,serialize} from './plane.ts'
 import type {Placed} from './plane.ts'
+import {parallelReadings} from './selection.ts'
+import {automatic} from './understanding.ts'
+import {isSans} from './ink.ts'
 import {sourceOf} from './pieces.ts'
 import type {Piece} from './pieces.ts'
 export function personal(script:string,line=flatten(script),board?:Placed[],selection?:number[],sourceId?:string):Piece{
@@ -14,10 +18,17 @@ type Version={script:string,line:string,date:string,board?:Placed[],selection?:n
 export function validBoard(data:unknown):data is Placed[]{
   if(!Array.isArray(data)||data.length>5000)return false
   const seen=new Set<string>(),counts=new Map<number,number>()
+  const frame=(v:unknown)=>Array.isArray(v)&&v.length===3&&v.slice(0,2).every(x=>Number.isFinite(x)&&x>0)&&typeof v[2]==='boolean'
+  const position=(x:unknown)=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=1
   for(const n of data){
     if(!n||typeof n.id!=='string'||seen.has(n.id)||typeof n.text!=='string'||!n.text.trim()||n.text.length>4096||
       ![n.x,n.y].every(v=>Number.isFinite(v)&&v>=0&&v<=1)||!Number.isInteger(n.slot)||n.slot< -1||n.slot>counts.size)return false
-    if(n.frame!==undefined&&(!Array.isArray(n.frame)||n.frame.length!==3||!n.frame.slice(0,2).every(Number.isFinite)||typeof n.frame[2]!=='boolean'))return false
+    if(n.utterance!==undefined&&(typeof n.utterance!=='string'||n.utterance.length>4096))return false
+    if(n.frame!==undefined&&!frame(n.frame))return false
+    if(n.home!==undefined&&(!n.home||!frame(n.home.frame)||!position(n.home.x)||!position(n.home.y)||
+        n.home.span!==undefined&&(!position(n.home.span)||!n.home.span)))return false
+    if(n.order!==undefined&&(!Number.isSafeInteger(n.order)||n.order<0))return false
+    if(n.sway!==undefined&&(!Number.isFinite(n.sway)||Math.abs(n.sway)>1.26))return false
     if(n.turn!==undefined&&(!Number.isInteger(n.turn)||n.turn<0||n.turn>n.text.length))return false
     if(n.span!==undefined&&(!Number.isFinite(n.span)||n.span<=0||n.span>1))return false
     if(n.join!==undefined&&(typeof n.join!=='string'||!/^[\s]*$/u.test(n.join)))return false
@@ -44,6 +55,48 @@ export function remember(p:Piece){
   const prior=versions().filter(v=>v.script!==p.script||v.line!==p.line)
   return set('history',JSON.stringify([{script:p.script,line:p.line,board:p.board,selection:p.selection,sourceId:p.sourceId,date:new Date().toISOString()},...prior].slice(0,30)))
 }
+// The Text buffer may already contain a different draft. Keep unplaced
+// additions separate, including in browsers that decline local storage.
+const unplaced:string[]=(()=>{
+  try{
+    const old=JSON.parse(get('unplaced'))
+    if(Array.isArray(old))return old.filter(s=>typeof s==='string')
+  }catch{}
+  return []
+})()
+export function keepUnplaced(raw:string){
+  if(!unplaced.includes(raw))unplaced.unshift(raw)
+  return set('unplaced',JSON.stringify(unplaced))
+}
+function received(raw:string){
+  const i=unplaced.indexOf(raw)
+  if(i>=0){unplaced.splice(i,1);set('unplaced',JSON.stringify(unplaced))}
+}
+function textOf(raw:string,trim:boolean){
+  return trim&&isProse(raw)?cleanBreaths(raw):raw.trim()
+}
+// Text can accept a transcript in one paste. An explicit bracketed score
+// or a saved board takes precedence over both automatic operations.
+export function fromText(s:Pick<Stage,'c'|'W'|'H'|'trim'|'autoBranch'>,txt:string,original:string,active:Piece){
+  const script=compactScript(textOf(txt,s.trim))
+  const line=original||flatten(txt)
+  const source=original===active.line?sourceOf(active)?.id:undefined
+  if(script===active.script&&active.board)return personal(script,line,active.board,active.selection,source)
+  if(s.autoBranch&&isProse(txt)){
+    const plan=automatic(txt,s.trim)
+    if(plan){
+      const {c,W,H}=s
+      const g=flat(c,setup(c,plan.first,W,H),W,H).glyphs[0]
+      const origin={x:g.x-g.w/2,y:g.y-(g.h-g.size*1.055)/2}
+      const passage=parallelReadings(c,[],W,H,origin,txt,true,[],undefined,s.trim)
+      if(passage){
+        passage.main.frame=[W,H,isSans()]
+        return personal(serialize(passage.nodes),line,passage.nodes,[passage.node.index],source)
+      }
+    }
+  }
+  return personal(script,line,undefined,undefined,source)
+}
 export type Open=(body:string,cls?:string)=>void
 export type Tr=(en:string,zh:string)=>string
 export function writeSheet(s:Stage,t:Tr,open:Open,apply:(p:Piece)=>void,initial?:Piece){
@@ -52,12 +105,15 @@ export function writeSheet(s:Stage,t:Tr,open:Open,apply:(p:Piece)=>void,initial?
   let original=active.line
   const unsent=initial?null:get('typing')
   if(unsent)original=get('original')
-  const start=unsent||(initial?active.script:'')
+  const start=unsent||(initial?active.script:unplaced[0]??'')
   if(!initial&&!unsent)original=''
   open(`<span class="micro">ELSEWORD &nbsp; / &nbsp; ${t('STUDIO','写作')}</span>
     <h2>${t('Where did you change your mind?','从哪儿开始改口？')}</h2>
     <p>${t('Paste or dictate a new line. Select a phrase and choose Branch. This opens a new copy.','在这里写新的一份。可以粘贴或听写，选中一段后点「分叉」。之前落下的字保留在原稿里。')}</p>
     <div class="row"><code>${t('I wanted [to stay|you to ask me to stay].','我以为我在等[一个人|一句让我留下的话]。')}</code><button id="startFresh">${t('Start fresh','新写一句')}</button></div>
+    ${unplaced.length?`<details><summary class="help">${t('Waiting for space','暂未落位')} · ${unplaced.length}</summary>
+      ${unplaced.map((raw,i)=>`<button class="listItem history" data-pending="${i}"><span>${safe(raw)}</span></button>`).join('')}
+    </details>`:''}
     <textarea id="draft" aria-label="${t('Your words','你的句子')}" maxlength="900" placeholder="${t('Type or paste a transcript…','输入或粘贴口述文字…')}" spellcheck="false"></textarea>
     <div class="row">
       <button id="split">${icon('branch')}${t('Branch','分叉')}</button>
@@ -80,7 +136,7 @@ export function writeSheet(s:Stage,t:Tr,open:Open,apply:(p:Piece)=>void,initial?
   const hint=el('#status')
   function render(save=true){
     const raw=area.value
-    const proposal=suggestRepair(raw)
+    const proposal=suggestRepair(raw,s.trim)
     el('#repair').hidden=!proposal
     if(proposal)el('#repair').textContent=proposal.kind==='parallel'?t('Compare clauses','试拆并列'):t('Find self-repair','试拆改口')
     let ok=true
@@ -90,11 +146,13 @@ export function writeSheet(s:Stage,t:Tr,open:Open,apply:(p:Piece)=>void,initial?
     el<HTMLButtonElement>('#undo').disabled=!stack.length
     hint.classList.remove('bad')
     try{
-      const trimmed=cleanBreaths(raw)
+      const trimmed=textOf(raw,s.trim)
       const slots=isProse(trimmed)?[]:parsePhrase(trimmed).slots
       applyBtn.disabled=false
       hint.textContent=slots.map(o=>o.join('  /  ')).join('    ·    ')
-      if(!slots.length)hint.textContent=proposal?
+      const plan=!slots.length&&s.autoBranch?automatic(raw,s.trim):undefined
+      if(plan)hint.textContent=t('Will branch','将自动分叉')+'  ·  '+plan.choices.join('   /   ')
+      else if(!slots.length)hint.textContent=proposal?
         (proposal.kind==='parallel'?t('Repeated opening','重复的开头')+' “'+proposal.cue+'”':t('Possible revision','可能的改口'))+'  ·  '+proposal.choices.join('   /   '):
         t('You can also leave the whole sentence on the page.','也可以先放下整句，之后再选一段分叉。')
       if(!ok)hint.textContent=t('Storage unavailable. Export before closing.','存储不可用，请在关闭前导出。')
@@ -134,7 +192,7 @@ export function writeSheet(s:Stage,t:Tr,open:Open,apply:(p:Piece)=>void,initial?
   el('#startFresh').onclick=()=>change('')
   el('#useCurrent').onclick=()=>change(active.script,active.line)
   el('#repair').onclick=()=>{
-    const result=suggestRepair(area.value)
+    const result=suggestRepair(area.value,s.trim)
     if(result)change(result.script,original||area.value)
   }
   el('#undo').onclick=()=>{
@@ -156,6 +214,7 @@ export function writeSheet(s:Stage,t:Tr,open:Open,apply:(p:Piece)=>void,initial?
     if(choice)change(choice.script,original||flatten(value),choice.position)
     else if(!selected)change(left+'[|]'+right,original||flatten(value),left.length+1)
   }
+  all('[data-pending]').forEach(b=>b.onclick=()=>change(unplaced[Number(b.dataset.pending)]))
   all('[data-history]').forEach(b=>b.onclick=()=>{
     const v=history[Number(b.dataset.history)]
     if(v.board){
@@ -178,9 +237,9 @@ export function writeSheet(s:Stage,t:Tr,open:Open,apply:(p:Piece)=>void,initial?
   }
   applyBtn.onclick=()=>{
     const txt=area.value.trim()
-    const script=compactScript(cleanBreaths(txt))
-    const p=personal(script,original||flatten(txt),script===active.script?active.board:undefined,script===active.script?active.selection:undefined,original===active.line?sourceOf(active)?.id:undefined)
-    if(!remember(p))toast(t('Local saving is unavailable','本地保存不可用'))
+    const p=fromText(s,txt,original,active)
+    if(remember(p)){received(txt);if(original)received(original)}
+    else toast(t('Local saving is unavailable','本地保存不可用'))
     set('typing','');set('original','');apply(p)
   }
   render(false)
@@ -206,7 +265,7 @@ export function exportSheet(s:Stage,t:Tr,open:Open){
   const base=sourceOf(p)
   const citation=base?(p.id==='draft'?'Based on '+base.title[0]+' · ':'')+base.author:''
   const file='Elseword-'+p.id
-  el('#json').onclick=()=>download(new Blob([JSON.stringify({format:'Elseword/1',script:p.script,line:p.line,board:s.nodes,selection:s.focus,sourceId:base?.id},null,2)],{type:'application/json'}),file+'.json')
+  el('#json').onclick=()=>download(new Blob([JSON.stringify({format:'Elseword/1',script:p.script,line:p.line,board:p.board??s.nodes,selection:s.focus,sourceId:base?.id},null,2)],{type:'application/json'}),file+'.json')
   el('#txt').onclick=()=>download(new Blob([[p.script,line,p.line,citation,...(base?.links??[]).map(([n,u])=>n+' '+u)].join('\n\n')],{type:'text/plain'}),file+'.txt')
   el('#png').onclick=()=>{
     snapshot.toBlob(b=>{if(b)download(b,file+'.png')})

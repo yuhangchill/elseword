@@ -3,10 +3,13 @@ import type {XY,Phrase} from './logic.ts'
 import {face,measure,glyph,han,pointSize,leading,motion} from './ink.ts'
 import type {Ctx,Glyph,Layout} from './ink.ts'
 
+type Frame=[number,number,boolean]
 export type Placed=XY & {
-  id:string,text:string,slot:number,index:number,parent?:string,span?:number,
-  join?:string,within?:[number,number],along?:string[],gaps?:[number,number][],flow?:boolean,turn?:number,frame?:[number,number,boolean],manual?:boolean,roman?:boolean,live?:boolean
+  order?:number,sway?:number,home?:XY&{span?:number,frame:Frame},
+  id:string,text:string,slot:number,index:number,parent?:string,span?:number,utterance?:string,
+  join?:string,within?:[number,number],along?:string[],gaps?:[number,number][],flow?:boolean,turn?:number,frame?:Frame,manual?:boolean,roman?:boolean,live?:boolean
 }
+export const nextOrder=(nodes:Placed[])=>nodes.reduce((order,n)=>Math.max(order,(n.order??-1)+1),nodes.length)
 export const groupCount=(nodes:Placed[])=>Math.max(-1,...nodes.map(n=>n.slot))+1
 export const group=(nodes:Placed[],slot:number)=>nodes.filter(n=>n.slot===slot).sort((a,b)=>a.index-b.index)
 export const terminal=(n:Placed)=>n.slot<0&&/^[.。!?！？,，;；…」”]+$/.test(n.text)
@@ -88,10 +91,23 @@ export function serialize(nodes:Placed[],selection?:number[]){
   let line=''
   for(const col of columns(nodes)){
     const root=col[0],all=col.map(n=>expression(nodes,n))
-    const text=selection?all[selection[root.slot]??0]??all[0]:all.length===1?all[0]:'['+all.join('|')+']'
+    let text=selection?all[selection[root.slot]??0]??all[0]:all.length===1?all[0]:'['+all.join('|')+']'
+    const interval=col[1]?.within
+    if(!selection&&interval&&col.slice(1).every(n=>n.parent===root.id&&n.within?.[0]===interval[0]&&n.within[1]===interval[1])){
+      const [a,b]=interval
+      text=root.text.slice(0,a)+'['+[root.text.slice(a,b),...col.slice(1).map(n=>n.text)].join('|')+']'+root.text.slice(b)
+    }
     line+=(line?(root.join??joiner(line,all[0])):'')+text
   }
   return line
+}
+// Several independent drops may already be complete sentences. Keep
+// their own stops, and never follow a full stop with a second separator.
+export function appendUtterance(line:string,raw:string){
+  if(!line||!raw)return line||raw
+  const complete=/[,.!?，。！？：、;；…][”’」』"']?$/u.test(line)
+  if(complete)return line+(han(line.slice(-1))&&han(raw.slice(0,1))?'':' ')+raw
+  return line+(han(raw)?'、':', ')+raw
 }
 export function nearest(nodes:Placed[],p:XY,W:number,H:number){
   let match:Placed|undefined,dist=Infinity
@@ -111,10 +127,10 @@ export function addAt(nodes:Placed[],text:string,p:XY,W:number,H:number,newGroup
   const hit=nearest(nodes.filter(n=>!terminal(n)&&(chosen===undefined||n.slot===chosen)),p,W,H)
   let slot=groupCount(nodes)
   if(hit&&!newGroup){
-    if(hit.slot<0){hit.slot=slot;hit.index=0}
+    if(hit.slot<0){hit.slot=slot;hit.index=0;hit.roman=true}
     slot=hit.slot
   }
-  const node:Placed={text,id:uniqueId(nodes),x:p.x/W,y:p.y/H,slot,index:group(nodes,slot).length}
+  const node:Placed={text,id:uniqueId(nodes),order:nextOrder(nodes),x:p.x/W,y:p.y/H,slot,index:group(nodes,slot).length}
   if(hit&&!newGroup)node.parent=hit.id
   nodes.push(node)
   if(hit&&!newGroup&&hit.index===0&&node.index===1)normalize(nodes)

@@ -1,4 +1,5 @@
 const icons:Record<string,string>={
+  mic:'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v1a7 7 0 0014 0v-1M12 18v4"/>',
   play:'<circle cx="12" cy="12" r="9.7"/><path d="M10 8.3 16 12l-6 3.7Z" stroke-width="1" fill="currentColor"/>',
   pen:'<path d="m4 15-1.1 6L9 19.6 21 7.5c1-1.1 1-2-1.1-4s-3.2-2-4.1-1Z M13.8 4.7l5.4 5.4 M4 15l5 4.6"/>',
   left:'<path d="M19 12H4m6.5-6.5L4 12l6.5 6.5"/>',

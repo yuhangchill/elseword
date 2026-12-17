@@ -1,3 +1,5 @@
+import {transcriber,decode} from './speech.ts'
+import type {Request} from './speech.ts'
 import {env,pipeline} from '@huggingface/transformers'
 import {modelId,revision} from './model.ts'
 env.allowLocalModels=false
@@ -10,8 +12,17 @@ const load=()=>pipeline('feature-extraction',modelId,{
   }
 })
 let loading:ReturnType<typeof load>|undefined
-self.onmessage=async(e:MessageEvent<string[]>)=>{
+// The speech controller spawns its own instance. Starting semantic search
+// never downloads the speech weights and recording never loads MiniLM.
+let speech:ReturnType<typeof transcriber>|undefined
+self.onmessage=async(e:MessageEvent<string[]|Request>)=>{
   try{
+    if(!Array.isArray(e.data)){
+      const recognizer=await(speech??=transcriber(value=>postMessage({progress:value})))
+      if(e.data.action==='load')postMessage({loaded:true})
+      else postMessage({text:await decode(recognizer,e.data.samples,e.data.language)})
+      return
+    }
     const encoder=await(loading??=load())
     for(const word of e.data){
       const vector=await encoder(word,{pooling:'mean',normalize:true})
